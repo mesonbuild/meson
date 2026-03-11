@@ -2816,9 +2816,8 @@ class SharedLibrary(BuildTarget, LibTargetProto):
                 prefix = ''
                 import_suffix = import_suffix if import_suffix is not None else 'lib'
                 # .pdb file is only created when debug symbols are enabled
-                create_debug_file = self.environment.coredata.optstore.get_value_for_untyped(
-                    OptionKey("debug"))
-                assert isinstance(create_debug_file, bool), 'for mypy'
+                create_debug_file = self.environment.coredata.optstore.get_value_for(
+                    OptionKey("debug"), bool)
             else:
                 # Assume GCC-compatible naming: libfoo.dll, libfoo.dll.a
                 prefix = prefix if prefix is not None else 'lib'
