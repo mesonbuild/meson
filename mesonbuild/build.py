@@ -2301,26 +2301,18 @@ class GeneratedList(HoldableObject):
     generator: Generator
     subdir: str
     preserve_path_from: T.Optional[str]
-    extra_args: T.List[str]
-    env: T.Optional[EnvironmentVariables]
-    extra_depends: T.List[TargetDepends]
+    extra_args: T.List[str] = field(default_factory=list)
+    env: EnvironmentVariables = field(default_factory=EnvironmentVariables)
+    extra_depends: T.List[TargetDepends] = field(default_factory=list)
+    depends: set[BuildTarget | GeneratedTypes] = field(default_factory=set, init=False)
+    infilelist: list[FileMaybeInTargetPrivateDir] = field(default_factory=list, init=False)
+    outfilelist: list[str] = field(default_factory=list, init=False)
+    outmap: dict[FileMaybeInTargetPrivateDir, list[str]] = field(default_factory=dict, init=False)
+    depend_files: list[File] = field(default_factory=list, init=False)
 
     def __post_init__(self) -> None:
         self.name = self.generator.exe
-        self.depends: T.Set[BuildTarget | GeneratedTypes] = set()
-        self.infilelist: T.List[FileMaybeInTargetPrivateDir] = []
-        self.outfilelist: T.List[str] = []
-        self.outmap: T.Dict[FileMaybeInTargetPrivateDir, T.List[str]] = {}
-        self.depend_files: T.List[File] = self.generator.depend_files.copy()
-
-        if self.extra_args is None:
-            self.extra_args: T.List[str] = []
-
-        if self.env is None:
-            self.env: EnvironmentVariables = EnvironmentVariables()
-
-        if self.extra_depends is None:
-            self.extra_depends: T.List[TargetDepends] = []
+        self.depend_files = self.generator.depend_files.copy()
 
         if isinstance(self.generator.exe, programs.Program):
             if not self.generator.exe.found():
