@@ -2234,7 +2234,8 @@ class Generator(HoldableObject):
                  capture: bool = False,
                  depends: T.Optional[T.Sequence[TargetDepends]] = None,
                  depend_files: T.Optional[T.Sequence[File]] = None,
-                 name: str = 'Generator'):
+                 name: str = 'Generator',
+                 description: T.Optional[str] = None):
         self.environment = env
         self.exe = exe
         self.depfile = depfile
@@ -2244,6 +2245,9 @@ class Generator(HoldableObject):
         self.arglist = arguments
         self.outputs = output
         self.name = name
+        # A str.format() template used by the backend for the build progress
+        # message, with '{input}' and '{output}' fields.
+        self.description = description
 
     def __repr__(self) -> str:
         repr_str = "<{0}: {1}>"
