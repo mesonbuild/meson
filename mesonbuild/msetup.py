@@ -193,6 +193,7 @@ class MesonApp:
         if not env.first_invocation:
             assert self.options.reconfigure
             env.coredata.set_from_configure_command(self.options)
+            env.coredata.optstore.resolve_configured()
         mlog.initialize(env.get_log_dir(), self.options.fatal_warnings)
         if self.options.profile:
             mlog.set_timestamp_start(time.monotonic())

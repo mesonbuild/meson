@@ -667,6 +667,19 @@ class PlatformAgnosticTests(BasePlatformTests):
         self.build()
         self.assertEqual(self.getconf('opt'), 'auto')
 
+    def test_unset_removed_option(self) -> None:
+        """-U drops the value of an option that was removed from the option file,
+           after which the build directory can be reconfigured."""
+        testdir = self.copy_srcdir(os.path.join(self.common_test_dir, '1 trivial'))
+        options = os.path.join(testdir, 'meson.options')
+        with open(options, 'w', encoding='utf-8') as f:
+            f.write("option('opt', type : 'string', value : 'foo')")
+        self.init(testdir, extra_args=['-Dopt=bar'])
+        with open(options, 'w', encoding='utf-8') as f:
+            f.write('')
+        self.setconf(['-U', 'opt'], will_build=False)
+        self.init(testdir, extra_args=['--reconfigure'])
+
     def test_configure_options_file_added(self) -> None:
         """A new project option file should be detected."""
         testdir = self.copy_srcdir(os.path.join(self.common_test_dir, '1 trivial'))
