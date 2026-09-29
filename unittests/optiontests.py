@@ -46,7 +46,7 @@ class OptionTests(unittest.TestCase):
         vo = UserStringOption(k.name, 'An option of some sort', default_value)
         optstore.add_system_option(k.name, vo)
         self.assertEqual(optstore.get_value_for(k), default_value)
-        optstore.initialize_from_top_level_project_call({OptionKey('someoption'): new_value}, {}, {})
+        optstore.initialize_from_top_level_project_call({OptionKey('someoption'): new_value})
         self.assertEqual(optstore.get_value_for(k), new_value)
 
     def test_machine_vs_project(self):
@@ -61,8 +61,8 @@ class OptionTests(unittest.TestCase):
         vo = UserStringOption(k.name, 'You know what this is', default_value)
         optstore.add_system_option(k.name, vo)
         self.assertEqual(optstore.get_value_for(k), default_value)
-        optstore.initialize_from_top_level_project_call({OptionKey(name): proj_value}, {},
-                                                        {OptionKey(name): mfile_value})
+        optstore.set_machine_file_options({OptionKey(name): mfile_value})
+        optstore.initialize_from_top_level_project_call({OptionKey(name): proj_value})
         self.assertEqual(optstore.get_value_for(k), mfile_value)
 
     def test_subproject_system_option(self):
@@ -74,7 +74,8 @@ class OptionTests(unittest.TestCase):
         new_value = 'true'
         k = OptionKey(name)
         subk = k.evolve(subproject='sub')
-        optstore.initialize_from_top_level_project_call({}, {}, {OptionKey(name): new_value})
+        optstore.set_machine_file_options({OptionKey(name): new_value})
+        optstore.initialize_from_top_level_project_call({})
         vo = UserStringOption(k.name, 'An option of some sort', default_value)
         optstore.add_system_option(subk, vo)
         self.assertEqual(optstore.get_value_for(subk), new_value)
@@ -184,7 +185,8 @@ class OptionTests(unittest.TestCase):
 
         vo = UserStringOption(name, 'A top level option', 'default1')
         optstore.add_project_option(OptionKey(name, ''), vo)
-        optstore.initialize_from_top_level_project_call({}, cmd_line, {})
+        optstore.set_user_options(cmd_line)
+        optstore.initialize_from_top_level_project_call({})
         self.assertEqual(optstore.get_value_for(name, ''), top_value)
         self.assertEqual(num_options(optstore), 1)
 
@@ -194,7 +196,7 @@ class OptionTests(unittest.TestCase):
         self.assertEqual(optstore.get_value_for(name, subp), top_value)
         self.assertEqual(num_options(optstore), 2)
 
-        optstore.initialize_from_subproject_call(subp, {}, {}, cmd_line, {})
+        optstore.initialize_from_subproject_call(subp, {}, {})
         self.assertEqual(optstore.get_value_for(name, ''), top_value)
         self.assertEqual(optstore.get_value_for(name, subp), sub_value)
 
@@ -272,7 +274,8 @@ class OptionTests(unittest.TestCase):
         optstore.add_compiler_option('cpp', key, co)
 
         cmd_line = {key: opt_value}
-        optstore.initialize_from_top_level_project_call({}, cmd_line, {})
+        optstore.set_user_options(cmd_line)
+        optstore.initialize_from_top_level_project_call({})
         self.assertEqual(optstore.get_option_and_value_for(key.as_build())[1], opt_value)
         self.assertEqual(optstore.get_value_for(key.as_build()), opt_value)
 
@@ -290,8 +293,8 @@ class OptionTests(unittest.TestCase):
         optstore.add_compiler_option('cpp', key, co)
 
         spcall = {key: opt_value}
-        optstore.initialize_from_top_level_project_call({}, {}, {})
-        optstore.initialize_from_subproject_call(subp, spcall, {}, {}, {})
+        optstore.initialize_from_top_level_project_call({})
+        optstore.initialize_from_subproject_call(subp, spcall, {})
         self.assertEqual(optstore.get_option_and_value_for(key.evolve(subproject=subp,
                                                                             machine=MachineChoice.BUILD))[1], opt_value)
         self.assertEqual(optstore.get_value_for(key.evolve(subproject=subp,
@@ -311,7 +314,8 @@ class OptionTests(unittest.TestCase):
             optstore.add_compiler_option('cpp', k, co)
 
         cmd_line = {key: opt_value}
-        optstore.initialize_from_top_level_project_call({}, cmd_line, {})
+        optstore.set_user_options(cmd_line)
+        optstore.initialize_from_top_level_project_call({})
         print(optstore.options)
 
         self.assertEqual(optstore.get_option_and_value_for(key)[1], opt_value)
@@ -360,8 +364,9 @@ class OptionTests(unittest.TestCase):
         cmd_line = {OptionKey(name): True}
         spcall = {OptionKey(name): False}
 
-        optstore.initialize_from_top_level_project_call({}, cmd_line, {})
-        optstore.initialize_from_subproject_call(subp, spcall, {}, cmd_line, {})
+        optstore.set_user_options(cmd_line)
+        optstore.initialize_from_top_level_project_call({})
+        optstore.initialize_from_subproject_call(subp, spcall, {})
         self.assertEqual(optstore.get_value_for(name, ''), True)
         self.assertEqual(optstore.get_value_for(name, subp), False)
 
@@ -380,8 +385,9 @@ class OptionTests(unittest.TestCase):
         subp_proj_default = {OptionKey(name): '3'}
         cmd_line = {OptionKey(name): new_value}
 
-        optstore.initialize_from_top_level_project_call(toplevel_proj_default, cmd_line, {})
-        optstore.initialize_from_subproject_call(subp, {}, subp_proj_default, cmd_line, {})
+        optstore.set_user_options(cmd_line)
+        optstore.initialize_from_top_level_project_call(toplevel_proj_default)
+        optstore.initialize_from_subproject_call(subp, {}, subp_proj_default)
         self.assertEqual(optstore.get_value_for(name, subp), new_value)
         self.assertEqual(optstore.get_value_for(name), new_value)
 
@@ -400,8 +406,8 @@ class OptionTests(unittest.TestCase):
         toplevel_proj_default = {OptionKey(name, subproject=subp): subp_value, OptionKey(name): default_value}
         subp_proj_default = {OptionKey(name): '3'}
 
-        optstore.initialize_from_top_level_project_call(toplevel_proj_default, {}, {})
-        optstore.initialize_from_subproject_call(subp, {}, subp_proj_default, {}, {})
+        optstore.initialize_from_top_level_project_call(toplevel_proj_default)
+        optstore.initialize_from_subproject_call(subp, {}, subp_proj_default)
         self.assertEqual(optstore.get_value_for(name, subp), subp_value)
         self.assertEqual(optstore.get_value_for(name), default_value)
 
@@ -421,8 +427,9 @@ class OptionTests(unittest.TestCase):
         subp_proj_default = {OptionKey(name): '3'}
         cmd_line = {OptionKey(name): global_value, OptionKey(name, subproject=subp): new_value}
 
-        optstore.initialize_from_top_level_project_call(toplevel_proj_default, cmd_line, {})
-        optstore.initialize_from_subproject_call(subp, {}, subp_proj_default, cmd_line, {})
+        optstore.set_user_options(cmd_line)
+        optstore.initialize_from_top_level_project_call(toplevel_proj_default)
+        optstore.initialize_from_subproject_call(subp, {}, subp_proj_default)
         self.assertEqual(optstore.get_value_for(name, subp), new_value)
         self.assertEqual(optstore.get_value_for(name), global_value)
 
@@ -442,8 +449,9 @@ class OptionTests(unittest.TestCase):
         subp_proj_default = {OptionKey(name): subp_value}
         cmd_line = {OptionKey(name, subproject=''): toplevel_value}
 
-        optstore.initialize_from_top_level_project_call(toplevel_proj_default, cmd_line, {})
-        optstore.initialize_from_subproject_call(subp, {}, subp_proj_default, cmd_line, {})
+        optstore.set_user_options(cmd_line)
+        optstore.initialize_from_top_level_project_call(toplevel_proj_default)
+        optstore.initialize_from_subproject_call(subp, {}, subp_proj_default)
         self.assertEqual(optstore.get_value_for(name, subp), subp_value)
         self.assertEqual(optstore.get_value_for(name, ''), toplevel_value)
 
@@ -467,8 +475,8 @@ class OptionTests(unittest.TestCase):
             o = UserBooleanOption('debug', 'Enable debug symbols and other information', True)
             optstore.add_system_option(o.name, o)
 
-            optstore.initialize_from_top_level_project_call(mainopt, {}, {})
-            optstore.initialize_from_subproject_call(subp, {}, subopt, {}, {})
+            optstore.initialize_from_top_level_project_call(mainopt)
+            optstore.initialize_from_subproject_call(subp, {}, subopt)
             self.assertEqual(optstore.get_value_for('buildtype', subp), 'debug')
             self.assertEqual(optstore.get_value_for('optimization', subp), '0')
             self.assertEqual(optstore.get_value_for('debug', subp), True)
@@ -482,7 +490,8 @@ class OptionTests(unittest.TestCase):
         default_sysconfdir = optstore.options[sysconfdir].default
 
         def configure(cmd_line: T.Dict[OptionKey, str], project_default_options: T.Dict[OptionKey, str]) -> None:
-            optstore.initialize_from_top_level_project_call(project_default_options, cmd_line, {})
+            optstore.set_user_options(cmd_line)
+            optstore.initialize_from_top_level_project_call(project_default_options)
 
         configure({OptionKey('prefix'): '/usr'}, {})
         self.assertEqual(optstore.get_value_for(sysconfdir), '/etc')
@@ -506,13 +515,13 @@ class OptionTests(unittest.TestCase):
 
         key = OptionKey(name)
         optstore = OptionStore(False)
-        optstore.initialize_from_top_level_project_call({key: 'c23'}, {}, {})
+        optstore.initialize_from_top_level_project_call({key: 'c23'})
         with self.assertRaises(MesonException):
             optstore.add_compiler_option('c', key, copy.copy(opt))
         self.assertNotIn(key, optstore)
 
         # Resolving again, as done when reconfiguring, does not fail.
-        optstore.initialize_from_top_level_project_call({key: 'c23'}, {}, {})
+        optstore.initialize_from_top_level_project_call({key: 'c23'})
         with self.assertRaises(MesonException):
             optstore.add_compiler_option('c', key, copy.copy(opt))
 
@@ -530,7 +539,7 @@ class OptionTests(unittest.TestCase):
     def test_project_options_remove(self):
         """An option that is removed from the option file is dropped from the store."""
         optstore = OptionStore(False)
-        optstore.initialize_from_top_level_project_call({}, {}, {})
+        optstore.initialize_from_top_level_project_call({})
         removed = OptionKey('removed', subproject='')
 
         optstore.add_project_option(removed, UserStringOption('removed', 'Going away', 'x'))
@@ -542,7 +551,7 @@ class OptionTests(unittest.TestCase):
     def test_project_options_type_change_deprecated(self):
         """An option that changes type keeps its old value through the deprecation dictionary."""
         optstore = OptionStore(False)
-        optstore.initialize_from_top_level_project_call({}, {}, {})
+        optstore.initialize_from_top_level_project_call({})
         feature = OptionKey('feature', subproject='')
 
         optstore.add_project_option(feature, UserBooleanOption('feature', 'A feature', False))
@@ -558,7 +567,7 @@ class OptionTests(unittest.TestCase):
         """An option that changes type takes the new default if its old value
            is not valid anymore."""
         optstore = OptionStore(False)
-        optstore.initialize_from_top_level_project_call({}, {}, {})
+        optstore.initialize_from_top_level_project_call({})
         feature = OptionKey('feature', subproject='')
 
         optstore.add_project_option(feature, UserBooleanOption('feature', 'A feature', False))
@@ -572,7 +581,7 @@ class OptionTests(unittest.TestCase):
     def test_project_options_type_change_try(self):
         """An option that changes type keeps its old value through the deprecation dictionary."""
         optstore = OptionStore(False)
-        optstore.initialize_from_top_level_project_call({}, {}, {})
+        optstore.initialize_from_top_level_project_call({})
         other = OptionKey('other', subproject='')
 
         optstore.add_project_option(other, UserStringOption('other', 'Another option', 'old'))
@@ -586,7 +595,7 @@ class OptionTests(unittest.TestCase):
         """An option that was never set takes the new default when its type changes,
            even if the old default is still a valid value."""
         optstore = OptionStore(False)
-        optstore.initialize_from_top_level_project_call({}, {}, {})
+        optstore.initialize_from_top_level_project_call({})
         key = OptionKey('other', subproject='')
 
         optstore.add_project_option(key, UserStringOption('other', 'Another option', 'old'))
@@ -598,7 +607,7 @@ class OptionTests(unittest.TestCase):
     def test_project_options_unchanged(self):
         """The value of an option is kept if its definition is the same."""
         optstore = OptionStore(False)
-        optstore.initialize_from_top_level_project_call({}, {}, {})
+        optstore.initialize_from_top_level_project_call({})
         key = OptionKey('choice', subproject='')
 
         optstore.add_project_option(key, UserComboOption('choice', 'An option', 'x', choices=['x', 'y']))
@@ -616,13 +625,16 @@ class OptionTests(unittest.TestCase):
         other = OptionKey('other', subproject='')
         other_option = UserStringOption('other', 'Another option', 'x')
 
+        optstore.set_user_options({OptionKey('removed'): 'y'})
         removed_option = UserStringOption('removed', 'Going away', 'x')
         optstore.update_project_options({removed: removed_option, other: other_option}, '')
-        optstore.initialize_from_top_level_project_call({}, {OptionKey('removed'): 'y'}, {})
+        optstore.initialize_from_top_level_project_call({})
 
         optstore.update_project_options({other: other_option}, '')
         optstore.set_from_configure_command({OptionKey('other'): 'y'})
         self.assertEqual(optstore.get_value_for(other), 'y')
+        # The value is kept, so that reconfiguring reports it.
+        self.assertIn(OptionKey('removed'), optstore.get_command_line_options())
 
     def test_project_options_remove_new_value(self):
         """Setting a removed option is an error, even if the value is the one
@@ -632,9 +644,10 @@ class OptionTests(unittest.TestCase):
                 optstore = OptionStore(False)
                 removed = OptionKey('removed', subproject='')
 
+                optstore.set_user_options({OptionKey('removed'): 'y'})
                 removed_option = UserStringOption('removed', 'Going away', 'x')
                 optstore.update_project_options({removed: removed_option}, '')
-                optstore.initialize_from_top_level_project_call({}, {OptionKey('removed'): 'y'}, {})
+                optstore.initialize_from_top_level_project_call({})
 
                 optstore.update_project_options({}, '')
                 with self.assertRaisesRegex(MesonException, 'Unknown option: "removed"'):
@@ -644,7 +657,7 @@ class OptionTests(unittest.TestCase):
         """A yielding option keeps following its parent when its choices change,
            unless it was set explicitly."""
         optstore = OptionStore(False)
-        optstore.initialize_from_top_level_project_call({}, {}, {})
+        optstore.initialize_from_top_level_project_call({})
         top = OptionKey('choice', subproject='')
         sub = OptionKey('choice', subproject='sub')
 
@@ -674,8 +687,8 @@ class OptionTests(unittest.TestCase):
         prefix = UserStringOption('prefix', 'This is needed by OptionStore', '/usr')
         optstore.add_system_option('prefix', prefix)
 
-        optstore.initialize_from_top_level_project_call({}, {}, {})
-        optstore.initialize_from_subproject_call(subproject, {}, {OptionKey(name): 'true'}, {}, {})
+        optstore.initialize_from_top_level_project_call({})
+        optstore.initialize_from_subproject_call(subproject, {}, {OptionKey(name): 'true'})
 
         bo = UserBooleanOption(name, 'LTO', False)
         key = OptionKey(name, subproject=subproject)
