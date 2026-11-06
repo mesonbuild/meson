@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import abc
 import argparse
-import itertools
 import os
 import sys
 import shlex
@@ -21,14 +20,17 @@ import typing as T
 from dataclasses import dataclass
 from glob import glob
 from pathlib import Path
+from mesonbuild import environment, meson_pickle
 from mesonbuild.environment import Environment
+from mesonbuild.backend.backends import DistData
 from mesonbuild.tooldetect import detect_ninja
 from mesonbuild.mesonlib import (GIT, MesonException, RealPathAction, SimpleABC, get_meson_command, quiet_git,
-                                 windows_proof_rmtree, setup_vsenv, determine_worker_count, unwrap_err)
+                                 windows_proof_rmtree, setup_vsenv, determine_worker_count, unwrap_err,
+                                 load_introspection)
 from .options import OptionKey
 from mesonbuild.msetup import add_arguments as msetup_argparse
 from mesonbuild.wrap import wrap
-from mesonbuild import mlog, build, cmdline
+from mesonbuild import mlog, cmdline
 from .scripts.meson_exe import run_exe
 
 if T.TYPE_CHECKING:
@@ -375,33 +377,32 @@ def determine_archives_to_generate(options: argparse.Namespace) -> T.List[str]:
     return result
 
 def run(options: argparse.Namespace) -> int:
-    buildfile = Path(options.wd) / 'meson-private' / 'build.dat'
-    if not buildfile.is_file():
+    distfile = Path(options.wd) / 'meson-private' / 'dist.dat'
+    if not distfile.is_file():
         raise MesonException(f'Directory {options.wd!r} does not seem to be a Meson build directory.')
-    b = build.load(options.wd)
-    need_vsenv = T.cast('bool', b.environment.coredata.optstore.get_value_for(OptionKey('vsenv')))
+    env = environment.load(options.wd)
+    dist_data = meson_pickle.load(str(distfile), 'Dist data', DistData)
+    projinfo = load_introspection(options.wd, 'projectinfo')
+    need_vsenv = T.cast('bool', env.coredata.optstore.get_value_for(OptionKey('vsenv')))
     setup_vsenv(need_vsenv)
-    src_root = b.environment.source_dir
-    bld_root = b.environment.build_dir
+    src_root = env.source_dir
+    bld_root = env.build_dir
     priv_dir = os.path.join(bld_root, 'meson-private')
 
-    dist_name = b.project_name
-    if b.project_version is not None:
-        dist_name = f'{dist_name}-{b.project_version}'
+    dist_name = projinfo['descriptive_name']
+    if projinfo['version'] is not None:
+        dist_name = f'{dist_name}-{projinfo["version"]}'
 
     archives = determine_archives_to_generate(options)
 
     subprojects: T.Dict[SubProject, str] = {}
     extra_meson_args = []
     if options.include_subprojects:
-        resolver = wrap.Resolver(src_root, b.subproject_dir, silent=True)
-        for sub in set(itertools.chain(b.projects.host, b.projects.build)):
-            if not sub:
-                continue
-
+        resolver = wrap.Resolver(src_root, projinfo['subproject_dir'], silent=True)
+        for sub in (p['name'] for p in projinfo['subprojects']):
             directory = resolver.get_directory(sub)
             if directory is not None:
-                subprojects[sub] = os.path.join(b.subproject_dir, directory)
+                subprojects[sub] = os.path.join(projinfo['subproject_dir'], directory)
         extra_meson_args.append('-Dwrap_mode=nodownload')
 
     cls: T.Type[Dist]
@@ -416,7 +417,7 @@ def run(options: argparse.Namespace) -> int:
         print('Dist currently only works with Git or Mercurial repos')
         return 1
 
-    project = cls(dist_name, src_root, bld_root, b.dist_scripts, subprojects, options)
+    project = cls(dist_name, src_root, bld_root, dist_data.dist_scripts, subprojects, options)
     names = project.create_dist(archives)
 
     rc = 0

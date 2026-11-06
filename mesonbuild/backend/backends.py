@@ -243,6 +243,13 @@ class DevenvData:
 
 
 @dataclass(eq=False)
+class DistData:
+    """The contents of dist.dat, which is read by "meson dist"."""
+    dist_scripts: T.List[ExecutableSerialisation]
+    version: str
+
+
+@dataclass(eq=False)
 class TestData:
     """The contents of the files that are read by "meson test"."""
     tests: T.List[TestSerialisation]
@@ -895,6 +902,10 @@ class Backend:
         devenv_file = os.path.join(self.environment.get_scratch_dir(), 'devenv.dat')
         with open(devenv_file, 'wb') as f:
             meson_pickle.dump(DevenvData(self.build.devenv, self.environment.coredata.version), f)
+
+        dist_file = os.path.join(self.environment.get_scratch_dir(), 'dist.dat')
+        with open(dist_file, 'wb') as f:
+            meson_pickle.dump(DistData(self.build.dist_scripts, self.environment.coredata.version), f)
 
     def determine_linker_and_stdlib_args(self, target: build.BuildTarget) -> T.Tuple[T.Union['Compiler', 'StaticLinker'], T.List[str]]:
         '''
