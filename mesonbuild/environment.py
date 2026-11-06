@@ -469,7 +469,7 @@ class Environment:
         return self
 
     def __getstate__(self) -> T.Dict[str, T.Any]:
-        # The CoreData is restored from coredata.dat, see build.load().
+        # The CoreData is restored from coredata.dat, see load().
         state = self.__dict__.copy()
         del state['coredata']
         return state
@@ -720,16 +720,24 @@ class Environment:
 def load(build_dir: str) -> Environment:
     """Load the Environment and its CoreData from a build directory.
 
-    The Environment is the first object in build.dat.  Whatever follows it
-    (the Build object) is not read.
+    The CoreData is saved separately, see save().
     """
     filename = os.path.join(build_dir, 'meson-private', 'build.dat')
     try:
-        with meson_pickle.open_pickle(filename, 'Build data') as f:
+        with meson_pickle.open_pickle(filename, 'Build environment') as f:
             env = meson_pickle.load_unchecked(f)
             if not isinstance(env, Environment):
-                raise meson_pickle.PickleLoadException(f'Build data file {filename!r} is corrupted.')
+                raise meson_pickle.PickleLoadException(f'Build environment file {filename!r} is corrupted.')
             env.coredata = coredata.load(build_dir, env)
     except FileNotFoundError as e:
-        raise MesonException(f'No such build data file as {e.filename!r}.')
+        raise MesonException(f'No such build environment file as {e.filename!r}.')
     return env
+
+
+def save(env: Environment, build_dir: str) -> None:
+    """Save the Environment, without its CoreData, in a build directory."""
+    # The name of the file is build.dat for historical reasons in case anything
+    # is looking for its presence, but it only contains the Environment.
+    filename = os.path.join(build_dir, 'meson-private', 'build.dat')
+    with open(filename, 'wb') as f:
+        meson_pickle.EnvironmentPickler(f, env).dump(env)
