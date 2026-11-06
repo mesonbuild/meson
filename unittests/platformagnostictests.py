@@ -799,6 +799,19 @@ class PlatformAgnosticTests(BasePlatformTests):
         ret = self.build(stderr=False)
         self.assertIn('The Meson build system', ret)
 
+    def test_coredata_modules_reconfigure(self):
+        with tempfile.TemporaryDirectory() as srcdir:
+            meson_build = os.path.join(srcdir, 'meson.build')
+            with open(meson_build, 'w', encoding='utf-8') as f:
+                f.write("project('modules')\nimport('pkgconfig')\n")
+            self.init(srcdir)
+            self.assertEqual(self.load_coredata().modules, {'pkgconfig'})
+
+            with open(meson_build, 'w', encoding='utf-8') as f:
+                f.write("project('modules')\nimport('fs')\n")
+            self.init(srcdir, extra_args='--reconfigure')
+            self.assertEqual(self.load_coredata().modules, {'fs'})
+
     def test_build_dat_environment_consistent(self):
         testdir = os.path.join(self.common_test_dir, '1 trivial')
         self.init(testdir)
