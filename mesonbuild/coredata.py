@@ -62,12 +62,12 @@ def get_genvs_default_buildtype_list() -> list[str]:
     return options.buildtypelist[1:-2]
 
 
-class MesonVersionMismatchException(meson_pickle.PickleLoadException):
+class MesonVersionMismatchException(MesonException):
     '''Build directory generated with Meson version is incompatible with current version'''
-    def __init__(self, old_version: str, current_version: str, suggest_reconfigure: bool = False) -> None:
+    def __init__(self, old_version: str, current_version: str, extra_msg: str = '') -> None:
         super().__init__(f'Build directory has been generated with Meson version {old_version}, '
-                         f'which is incompatible with the current version {current_version}.',
-                         suggest_reconfigure)
+                         f'which is incompatible with the current version {current_version}.'
+                         + extra_msg)
         self.old_version = old_version
         self.current_version = current_version
 
