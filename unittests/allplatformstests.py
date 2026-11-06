@@ -5695,6 +5695,17 @@ class AllPlatformTests(BasePlatformTests):
             pass
 
     @skip_if_not_language('rust')
+    @skipIfNoExecutable('rustdoc')
+    def test_rustdoc_subproject(self) -> None:
+        if self.backend is not Backend.ninja:
+            raise SkipTest('Rust is only supported with ninja currently')
+        testdir = os.path.join(self.rust_test_dir, '46 cargo excluded subproject')
+        self.init(testdir)
+        self.build('rustdoc')
+        self.assertTrue(os.path.isdir(os.path.join(self.builddir, 'doc', 'toplevel')))
+        self.assertTrue(os.path.isdir(os.path.join(self.builddir, 'doc', 'mylib')))
+
+    @skip_if_not_language('rust')
     @skipIfNoExecutable('clippy-driver')
     def test_rust_clippy(self) -> None:
         if self.backend is not Backend.ninja:
