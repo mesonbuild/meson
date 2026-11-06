@@ -629,8 +629,8 @@ def split_version_string(version: str) -> T.Dict[str, T.Union[str, int]]:
         'patch': int(vers_list[2] if len(vers_list) > 2 else 0)
     }
 
-def write_meson_info_file(builddata: build.Build, errors: list, build_files_updated: bool = False) -> None:
-    info_dir = builddata.environment.info_dir
+def write_meson_info_file(env: environment.Environment, errors: list, build_files_updated: bool = False) -> None:
+    info_dir = env.info_dir
     info_file = get_meson_info_file(info_dir)
     intro_info = {}
 
@@ -645,8 +645,8 @@ def write_meson_info_file(builddata: build.Build, errors: list, build_files_upda
     info_data = {
         'meson_version': split_version_string(cdata.version),
         'directories': {
-            'source': builddata.environment.get_source_dir(),
-            'build': builddata.environment.get_build_dir(),
+            'source': env.get_source_dir(),
+            'build': env.get_build_dir(),
             'info': info_dir,
         },
         'introspection': {

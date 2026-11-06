@@ -3522,8 +3522,8 @@ class AllPlatformTests(BasePlatformTests):
         shutil.move(oldbuilddir, self.builddir)
         out = self.init(testdir, extra_args=['--reconfigure'])
         self.assertIn('opt1 val1', out)
-        b = mesonbuild.build.load(self.builddir)
-        self.assertEqual(b.environment.get_build_dir(), self.builddir)
+        env = mesonbuild.environment.load(self.builddir)
+        self.assertEqual(env.get_build_dir(), self.builddir)
 
     def test_reconfigure(self):
         testdir = os.path.join(self.unit_test_dir, '47 reconfigure')

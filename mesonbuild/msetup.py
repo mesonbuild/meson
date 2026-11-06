@@ -265,7 +265,7 @@ class MesonApp:
             else:
                 intr.run()
         except Exception as e:
-            mintro.write_meson_info_file(b, [e])
+            mintro.write_meson_info_file(env, [e])
             raise
 
         cdf: T.Optional[str] = None
@@ -310,7 +310,7 @@ class MesonApp:
                 profile.runctx('mintro.generate_introspection_file(b, intr.backend)', globals(), locals(), filename=fname)
             else:
                 mintro.generate_introspection_file(b, intr.backend)
-            mintro.write_meson_info_file(b, [], True)
+            mintro.write_meson_info_file(env, [], True)
 
             # Post-conf scripts must be run after writing coredata or else introspection fails.
             intr.backend.run_postconf_scripts()
@@ -338,7 +338,7 @@ class MesonApp:
                 mlog.log("meson setup completed")  # Display timestamp
 
         except Exception as e:
-            mintro.write_meson_info_file(b, [e])
+            mintro.write_meson_info_file(env, [e])
             if cdf is not None:
                 old_cdf = cdf + '.prev'
                 if os.path.exists(old_cdf):
