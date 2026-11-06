@@ -271,7 +271,6 @@ class MesonApp:
         cdf: T.Optional[str] = None
         captured_compile_args: T.Optional[dict] = None
         try:
-            dumpfile = os.path.join(env.get_scratch_dir(), 'build.dat')
             # We would like to write coredata as late as possible since we use the existence of
             # this file to check if we generated the build file successfully. Since coredata
             # includes settings, the build files must depend on it and appear newer. However, due
@@ -295,7 +294,7 @@ class MesonApp:
                 captured_compile_args = intr.backend.generate(capture, vslite_ctx)
 
             intr.backend.serialize_data()
-            build.save(b, dumpfile)
+            environment.save(env, self.build_dir)
             if env.first_invocation:
                 # Use path resolved by coredata because they could have been
                 # read from a pipe and wrote into a private file.

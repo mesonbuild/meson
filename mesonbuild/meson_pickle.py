@@ -4,16 +4,10 @@
 """Pickling of objects that refer to the Environment, CoreData and compilers.
 
 The CoreData is saved in its own file.  The Environment that owns it is saved
-through the Build object, without the CoreData which is added separately by
-build.load().
+without the CoreData, which is added separately by environment.load().
 
-References from the CoreData to the Environment and from the Build to the CoreData
-are saved through persistent IDs; these are tuples where the first item is its kind:
-
-* ``('environment',)``: the Environment, in files that are loaded after it
-  has been created (the CoreData).
-* ``('compiler', machine, value)``: a Compiler referenced outside CoreData
-  (i.e. by targets in Build).
+References from the CoreData to the Environment are saved as a persistent ID,
+which is a tuple ``('environment',)``.
 """
 
 from __future__ import annotations
@@ -29,20 +23,14 @@ if T.TYPE_CHECKING:
 
     from .environment import Environment
 
-    class _EnvPickleLoadable(Protocol):
-
-        environment: Environment
-
     class _VerPickleLoadable(Protocol):
 
         version: str
 
-    # A generic type for pickle_load. This allows any type that has either a
-    # .version or a .environment to be passed.
-    _PL = T.TypeVar('_PL', bound=T.Union[_EnvPickleLoadable, _VerPickleLoadable])
+    # A generic type for pickle_load. This allows any type that has a .version to be passed.
+    _PL = T.TypeVar('_PL', bound=_VerPickleLoadable)
 
 _ENVIRONMENT = 'environment'
-_COMPILER = 'compiler'
 
 
 class MesonPickler(pickle.Pickler):
@@ -84,12 +72,11 @@ class CoreDataPickler(MesonPickler):
         return super().persistent_id(obj)
 
 
-class BuildPickler(MesonPickler):
-    """Pickler that saves the Environment of a Build object as an object.
+class EnvironmentPickler(MesonPickler):
+    """Pickler that saves an Environment as an object.
 
-    All references must be to the Environment of the Build, and
-    compilers are saved as persistent IDs that will be later resolved
-    from the CoreData.
+    The CoreData is not saved with the Environment, check that it is
+    not reached and neither is another Environment.
     """
 
     def __init__(self, file: T.IO[bytes], env: Environment) -> None:
@@ -99,16 +86,12 @@ class BuildPickler(MesonPickler):
     def persistent_id(self, obj: object) -> T.Optional[T.Tuple[T.Any, ...]]:
         from .environment import Environment
         from .coredata import CoreData
-        from .compilers import Compiler
 
         if isinstance(obj, Environment):
             if obj is not self.env:
                 raise pickle.PicklingError('reference to unknown Environment')
         elif isinstance(obj, CoreData):
             raise pickle.PicklingError('CoreData must not be included in build.dat')
-        elif isinstance(obj, Compiler):
-            if self.env.coredata.compilers[obj.for_machine].get(obj.language) is obj:
-                return (_COMPILER, obj.for_machine.value, obj.language)
         return None
 
 
@@ -128,12 +111,6 @@ class Unpickler(pickle.Unpickler):
             raise pickle.UnpicklingError(f'reference to {kind} without an Environment')
         if kind == _ENVIRONMENT:
             return self.env
-        if kind == _COMPILER:
-            from .mesonlib import MachineChoice
-            try:
-                return self.env.coredata.compilers[MachineChoice(pid[1])][pid[2]]
-            except KeyError:
-                raise pickle.UnpicklingError(f'compiler {pid!r} is not in the CoreData')
         raise pickle.UnpicklingError(f'unsupported persistent ID {pid!r}')
 
 
@@ -189,14 +166,7 @@ def check_loaded(obj: object, filename: str, object_name: str, object_type: T.Ty
         raise PickleLoadException(f'{object_name} file {filename!r} is corrupted.',
                                   suggest_reconfigure)
 
-    # Because these Protocols are not available at runtime (and cannot be made
-    # available at runtime until we drop support for Python < 3.8), we have to
-    # do a bit of hackery so that mypy understands what's going on here
-    version: str
-    if hasattr(obj, 'version'):
-        version = T.cast('_VerPickleLoadable', obj).version
-    else:
-        version = T.cast('_EnvPickleLoadable', obj).environment.coredata.version
+    version = obj.version
 
     from .coredata import version as coredata_version
     from .coredata import major_versions_differ, MesonVersionMismatchException
