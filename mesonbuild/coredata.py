@@ -243,6 +243,12 @@ class CoreData:
         # want to overwrite options for such subprojects.
         self.initialized_subprojects: T.Set[str] = set()
 
+        # Modules imported by the project and its subprojects.  Unlike the rest
+        # of the CoreData, this is not preserved across reconfigurations:
+        # the interpreter clears it when it evaluates the top-level project().
+        # It is used by mconf to hide the options of modules that are not used.
+        self.modules: T.Set[str] = set()
+
         # For host == build configurations these caches should be the same.
         self.deps: PerMachine[DependencyCache] = PerMachineDefaultable.default(
             self.is_cross_build(),

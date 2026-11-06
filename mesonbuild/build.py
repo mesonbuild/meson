@@ -551,11 +551,6 @@ class Build:
 
         self.devenv: T.List[EnvironmentVariables] = []
         self.machine_map = self.environment.machine_map
-        self.modules: T.Set[str] = set()
-        """Used to track which modules are enabled in all subprojects.
-
-        Needed for tracking whether a modules options needs to be exposed to the user.
-        """
 
     @property
     def def_files(self) -> T.List[str]:

@@ -281,7 +281,7 @@ class Conf:
             elif (modname := k.get_module_prefix()) is not None:
                 # Ignore module options if we did not use that module during
                 # configuration.
-                if self.build and modname not in self.build.modules:
+                if modname not in self.coredata.modules:
                     continue
                 module_options[modname][k] = v
             elif self.coredata.optstore.is_builtin_option(k):
