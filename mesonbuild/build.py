@@ -230,8 +230,6 @@ else:
     CommandTargetProto = object
 
 
-_T = T.TypeVar('_T')
-
 DEFAULT_SHARED_LIBRARY_NAMES: T.Mapping[str, T.Tuple[str, str, str]] = {
     'unix': ('lib', 'so', ''),
     'windows': ('', 'dll', 'dll.lib'),
