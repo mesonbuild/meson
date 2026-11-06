@@ -134,6 +134,8 @@ class Environment:
 
     def __init__(self, source_dir: str, build_dir: T.Optional[str], cmd_options: cmdline.SharedCMDOptions) -> None:
         self.source_dir = source_dir
+        # The version of Meson that saved the Environment, see load().
+        self.version = coredata.version
         # Do not try to create build directories when build_dir is none.
         # This reduced mode is used by the --buildoptions introspector
         if build_dir is not None:
@@ -724,13 +726,10 @@ def load(build_dir: str) -> Environment:
     """
     filename = os.path.join(build_dir, 'meson-private', 'build.dat')
     try:
-        with meson_pickle.open_pickle(filename, 'Build environment') as f:
-            env = meson_pickle.load_unchecked(f)
-            if not isinstance(env, Environment):
-                raise meson_pickle.PickleLoadException(f'Build environment file {filename!r} is corrupted.')
-            env.coredata = coredata.load(build_dir, env)
+        env = meson_pickle.load(filename, 'Build environment', Environment)
     except FileNotFoundError as e:
         raise MesonException(f'No such build environment file as {e.filename!r}.')
+    env.coredata = coredata.load(build_dir, env)
     return env
 
 

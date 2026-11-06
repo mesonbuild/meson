@@ -812,6 +812,15 @@ class PlatformAgnosticTests(BasePlatformTests):
             self.init(srcdir, extra_args='--reconfigure')
             self.assertEqual(self.load_coredata().modules, {'fs'})
 
+    def test_environment_load_version_mismatch(self):
+        testdir = os.path.join(self.common_test_dir, '1 trivial')
+        self.init(testdir)
+        env = mesonbuild.environment.load(self.builddir)
+        env.version = '0.1.0'
+        mesonbuild.environment.save(env, self.builddir)
+        with self.assertRaises(mesonbuild.coredata.MesonVersionMismatchException):
+            mesonbuild.environment.load(self.builddir)
+
     def test_build_dat_environment_consistent(self):
         testdir = os.path.join(self.common_test_dir, '1 trivial')
         self.init(testdir)
