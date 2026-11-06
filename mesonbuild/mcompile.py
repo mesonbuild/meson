@@ -18,7 +18,7 @@ from . import mesonlib
 from .options import OptionKey
 from .mesonlib import MesonException, RealPathAction, join_args, listify_array_value, load_introspection, setup_vsenv
 from mesonbuild.tooldetect import detect_ninja
-from mesonbuild import build
+from mesonbuild import environment
 
 if T.TYPE_CHECKING:
     import argparse
@@ -348,8 +348,7 @@ def run(options: 'argparse.Namespace') -> int:
     if options.targets and options.clean:
         raise MesonException('`TARGET` and `--clean` can\'t be used simultaneously')
 
-    b = build.load(options.wd)
-    cdata = b.environment.coredata
+    cdata = environment.load(options.wd).coredata
     need_vsenv = T.cast('bool', cdata.optstore.get_value_for(OptionKey('vsenv')))
     if setup_vsenv(need_vsenv):
         mlog.log(mlog.green('INFO:'), 'automatically activated MSVC compiler environment')

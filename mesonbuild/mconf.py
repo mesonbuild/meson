@@ -391,11 +391,11 @@ def run_impl(options: CMDOptions, builddir: str) -> int:
             c.save()
             build = unwrap(c.build)
             mintro.update_build_options(c.coredata, build.environment.info_dir)
-            mintro.write_meson_info_file(build, [])
+            mintro.write_meson_info_file(build.environment, [])
     except ConfException as e:
         mlog.log('Meson configurator encountered an error:')
         if c is not None and c.build is not None:
-            mintro.write_meson_info_file(c.build, [e])
+            mintro.write_meson_info_file(c.build.environment, [e])
         raise e
     except BrokenPipeError:
         # Pager quit before we wrote everything.
