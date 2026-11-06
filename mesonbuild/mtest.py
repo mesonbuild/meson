@@ -36,7 +36,7 @@ from .coredata import MesonVersionMismatchException, major_versions_differ
 from .coredata import version as coredata_version
 from .mesonlib import (MesonException, OrderedSet, RealPathAction,
                        get_wine_shortpath, join_args, split_args, setup_vsenv,
-                       determine_worker_count)
+                       determine_worker_count, load_introspection)
 from .options import OptionKey
 from .programs import ExternalProgram
 from .backend.backends import TestProtocol, TestSerialisation
@@ -2360,9 +2360,7 @@ def rebuild_deps(ninja: T.List[str], wd: str, tests: T.List[TestSerialisation], 
 
     targets: T.Set[str] = set()
     if tests:
-        targets_file = os.path.join(wd, 'meson-info/intro-targets.json')
-        with open(targets_file, encoding='utf-8') as fp:
-            targets_info = json.load(fp)
+        targets_info = load_introspection(wd, 'targets')
 
         depends: T.Set[str] = set()
         intro_targets: T.Dict[str, T.List[str]] = {}

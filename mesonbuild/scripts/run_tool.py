@@ -6,14 +6,13 @@ from __future__ import annotations
 import asyncio.subprocess
 import fnmatch
 import itertools
-import json
 import signal
 import sys
 from pathlib import Path
 
 from .. import mlog
 from ..compilers import lang_suffixes
-from ..mesonlib import quiet_git, join_args, determine_worker_count
+from ..mesonlib import quiet_git, join_args, determine_worker_count, load_introspection
 from ..mtest import complete_all
 import typing as T
 
@@ -137,13 +136,11 @@ def run_clang_tool_on_sources(name: str, srcdir: Path, builddir: Path, fn: T.Cal
         asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
 
     source_files = set()
-    with open('meson-info/intro-targets.json', encoding='utf-8') as fp:
-        targets = json.load(fp)
-
-        for target in targets:
-            for target_source in target.get('target_sources') or []:
-                for source in target_source.get('sources') or []:
-                    source_files.add(Path(source))
+    targets = load_introspection('.', 'targets')
+    for target in targets:
+        for target_source in target.get('target_sources') or []:
+            for source in target_source.get('sources') or []:
+                source_files.add(Path(source))
 
     clike_files = set(all_clike_files(name, srcdir, builddir))
     source_files = source_files.intersection(clike_files)
@@ -157,6 +154,5 @@ def run_tool_on_targets(fn: T.Callable[[T.Dict[str, T.Any]],
     if sys.platform == 'win32' and sys.version_info < (3, 8):
         asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
 
-    with open('meson-info/intro-targets.json', encoding='utf-8') as fp:
-        targets = json.load(fp)
+    targets = load_introspection('.', 'targets')
     return asyncio.run(_run_workers(targets, fn))
