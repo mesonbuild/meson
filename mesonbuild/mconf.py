@@ -12,7 +12,6 @@ import textwrap
 import typing as T
 import collections
 
-from . import build
 from . import cmdline
 from . import coredata
 from . import options
@@ -71,7 +70,7 @@ class Conf:
         self.build_dir = os.path.abspath(os.path.realpath(build_dir))
         if 'meson.build' in [os.path.basename(self.build_dir), self.build_dir]:
             self.build_dir = os.path.dirname(self.build_dir)
-        self.build = None
+        self.environment: T.Optional[environment.Environment] = None
         self.max_choices_line_length = 60
         self.pending_section: T.Optional[str] = None
         self.name_col: T.List[LOGLINE] = []
@@ -81,9 +80,9 @@ class Conf:
         self.all_subprojects: T.Set[str] = set()
 
         if os.path.isdir(os.path.join(self.build_dir, 'meson-private')):
-            self.build = build.load(self.build_dir)
-            self.source_dir = self.build.environment.get_source_dir()
-            self.coredata = self.build.environment.coredata
+            self.environment = environment.load(self.build_dir)
+            self.source_dir = self.environment.get_source_dir()
+            self.coredata = self.environment.coredata
             self.default_values_only = False
 
             # if the option file has been updated, reload it
@@ -130,7 +129,7 @@ class Conf:
         # Do nothing when using introspection
         if self.default_values_only:
             return
-        coredata.save(self.coredata, self.build_dir, unwrap(self.build).environment)
+        coredata.save(self.coredata, self.build_dir, unwrap(self.environment))
         # We don't write the build file because any changes to it
         # are erased when Meson is executed the next time, i.e. when
         # Ninja is run.
@@ -281,7 +280,7 @@ class Conf:
             elif (modname := k.get_module_prefix()) is not None:
                 # Ignore module options if we did not use that module during
                 # configuration.
-                if modname not in self.coredata.modules:
+                if self.environment and modname not in self.coredata.modules:
                     continue
                 module_options[modname][k] = v
             elif self.coredata.optstore.is_builtin_option(k):
@@ -292,7 +291,7 @@ class Conf:
         host_compiler_options = self.split_options_per_subproject({k: v for k, v in self.coredata.optstore.items() if self.coredata.optstore.is_compiler_option(k) and k.machine is MachineChoice.HOST})
         build_compiler_options = self.split_options_per_subproject({k: v for k, v in self.coredata.optstore.items() if self.coredata.optstore.is_compiler_option(k) and k.machine is MachineChoice.BUILD})
         project_options = self.split_options_per_subproject({k: v for k, v in self.coredata.optstore.items() if self.coredata.optstore.is_project_option(k)})
-        show_build_options = self.default_values_only or unwrap(self.build).environment.is_cross_build()
+        show_build_options = self.default_values_only or unwrap(self.environment).is_cross_build()
 
         self.add_section('Global build options')
         self.print_options('Core options', host_core_options[None])
@@ -389,13 +388,13 @@ def run_impl(options: CMDOptions, builddir: str) -> int:
             save = True
         if save:
             c.save()
-            build = unwrap(c.build)
-            mintro.update_build_options(c.coredata, build.environment.info_dir)
-            mintro.write_meson_info_file(build.environment, [])
+            env = unwrap(c.environment)
+            mintro.update_build_options(c.coredata, env.info_dir)
+            mintro.write_meson_info_file(env, [])
     except ConfException as e:
         mlog.log('Meson configurator encountered an error:')
-        if c is not None and c.build is not None:
-            mintro.write_meson_info_file(c.build.environment, [e])
+        if c is not None and c.environment is not None:
+            mintro.write_meson_info_file(c.environment, [e])
         raise e
     except BrokenPipeError:
         # Pager quit before we wrote everything.
