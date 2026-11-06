@@ -15,6 +15,7 @@ from . import cmdline
 from . import coredata
 from . import mesonlib
 from . import machinefile
+from . import meson_pickle
 from . import options
 
 from .mesonlib import (
@@ -714,3 +715,21 @@ class Environment:
             self.need_exe_wrapper() and
             self.exe_wrapper is None
         )
+
+
+def load(build_dir: str) -> Environment:
+    """Load the Environment and its CoreData from a build directory.
+
+    The Environment is the first object in build.dat.  Whatever follows it
+    (the Build object) is not read.
+    """
+    filename = os.path.join(build_dir, 'meson-private', 'build.dat')
+    try:
+        with meson_pickle.open_pickle(filename, 'Build data') as f:
+            env = meson_pickle.load_unchecked(f)
+            if not isinstance(env, Environment):
+                raise meson_pickle.PickleLoadException(f'Build data file {filename!r} is corrupted.')
+            env.coredata = coredata.load(build_dir, env)
+    except FileNotFoundError as e:
+        raise MesonException(f'No such build data file as {e.filename!r}.')
+    return env
