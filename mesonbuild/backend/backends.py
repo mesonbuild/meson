@@ -235,6 +235,15 @@ class TestSerialisation:
         return self.fname[0] != self.exe_fname
 
 
+@dataclass(eq=False)
+class TestData:
+    """The contents of the files that are read by "meson test"."""
+    tests: T.List[TestSerialisation]
+    # Test setups, indexed by their name qualified with the project name.
+    setups: T.Dict[str, build.TestSetup]
+    default_setup: T.Optional[str]
+
+
 def get_backend_from_name(backend: str, build: T.Optional[build.Build] = None) -> Backend:
     if backend == 'ninja':
         from . import ninjabackend
@@ -1409,7 +1418,10 @@ class Backend:
         return arr
 
     def write_test_serialisation(self, tests: T.List['Test'], datafile: T.BinaryIO) -> None:
-        meson_pickle.dump(self.create_test_serialisation(tests), datafile)
+        data = TestData(self.create_test_serialisation(tests),
+                        self.build.test_setups,
+                        self.build.test_setup_default_name)
+        meson_pickle.dump(data, datafile)
 
     def construct_target_rel_paths(self, t: build.BuildTargetProto, workdir: T.Optional[str]) -> T.List[str]:
         target_dir = self.get_target_dir(t)
