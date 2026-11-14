@@ -864,14 +864,17 @@ class Backend:
         return (self.environment.get_build_command() + ['--internal', 'exe', '--unpickle', exe_data],
                 ', '.join(reasons))
 
-    def serialize_tests(self) -> T.Tuple[str, str]:
+    def serialize_data(self) -> None:
         test_data = os.path.join(self.environment.get_scratch_dir(), 'meson_test_setup.dat')
         with open(test_data, 'wb') as datafile:
             self.write_test_file(datafile)
         benchmark_data = os.path.join(self.environment.get_scratch_dir(), 'meson_benchmark_setup.dat')
         with open(benchmark_data, 'wb') as datafile:
             self.write_benchmark_file(datafile)
-        return test_data, benchmark_data
+
+        install_data_file = os.path.join(self.environment.get_scratch_dir(), 'install.dat')
+        with open(install_data_file, 'wb') as ofile:
+            pickle.dump(self.create_install_data(), ofile)
 
     def determine_linker_and_stdlib_args(self, target: build.BuildTarget) -> T.Tuple[T.Union['Compiler', 'StaticLinker'], T.List[str]]:
         '''
@@ -1811,11 +1814,6 @@ class Backend:
         self.generate_custom_install_script(d)
         self.generate_subdir_install(d)
         return d
-
-    def create_install_data_files(self) -> None:
-        install_data_file = os.path.join(self.environment.get_scratch_dir(), 'install.dat')
-        with open(install_data_file, 'wb') as ofile:
-            pickle.dump(self.create_install_data(), ofile)
 
     def guess_install_tag(self, fname: str, outdir: T.Optional[str] = None) -> T.Optional[str]:
         prefix = self.environment.get_prefix()

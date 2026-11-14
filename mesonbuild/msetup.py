@@ -294,6 +294,7 @@ class MesonApp:
             else:
                 captured_compile_args = intr.backend.generate(capture, vslite_ctx)
 
+            intr.backend.serialize_data()
             build.save(b, dumpfile)
             if env.first_invocation:
                 # Use path resolved by coredata because they could have been

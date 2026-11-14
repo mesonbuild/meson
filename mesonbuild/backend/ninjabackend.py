@@ -1407,7 +1407,6 @@ class NinjaBackend(backends.Backend):
                 self.add_build(e)
 
     def generate_install(self) -> None:
-        self.create_install_data_files()
         elem = self.create_phony_target('install', 'CUSTOM_COMMAND', 'PHONY')
         elem.add_dep('all')
         elem.add_item('DESC', 'Installing files')
@@ -1416,7 +1415,6 @@ class NinjaBackend(backends.Backend):
         self.add_build(elem)
 
     def generate_tests(self) -> None:
-        self.serialize_tests()
         cmd = self.environment.get_build_command(True) + ['test', '--no-rebuild']
         if not self.environment.coredata.optstore.get_value_for(OptionKey('stdsplit')):
             cmd += ['--no-stdsplit']

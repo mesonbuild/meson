@@ -341,7 +341,6 @@ class XCodeBackend(backends.Backend):
             raise MesonBugException('We do not expect the xcode backend to generate with \'capture = True\'')
         if vslite_ctx:
             raise MesonBugException('We do not expect the xcode backend to be given a valid \'vslite_ctx\'')
-        self.serialize_tests()
         # Cache the result as the method rebuilds the array every time it is called.
         self.build_targets = self.build.get_build_targets()
         self.custom_targets = self.build.get_custom_targets()
