@@ -12,7 +12,6 @@ import copy
 import enum
 import json
 import os
-import pickle
 import re
 import shlex
 import shutil
@@ -22,6 +21,7 @@ import hashlib
 from .. import build
 from .. import dependencies
 from .. import programs
+from .. import meson_pickle
 from .. import mesonlib
 from .. import mlog
 from .. import compilers
@@ -860,7 +860,7 @@ class Backend:
         scratch_file = f'meson_exe_{basename}_{digest}.dat'
         exe_data = os.path.join(self.environment.get_scratch_dir(), scratch_file)
         with open(exe_data, 'wb') as f:
-            pickle.dump(es, f)
+            meson_pickle.dump(es, f)
         return (self.environment.get_build_command() + ['--internal', 'exe', '--unpickle', exe_data],
                 ', '.join(reasons))
 
@@ -874,7 +874,7 @@ class Backend:
 
         install_data_file = os.path.join(self.environment.get_scratch_dir(), 'install.dat')
         with open(install_data_file, 'wb') as ofile:
-            pickle.dump(self.create_install_data(), ofile)
+            meson_pickle.dump(self.create_install_data(), ofile)
 
     def determine_linker_and_stdlib_args(self, target: build.BuildTarget) -> T.Tuple[T.Union['Compiler', 'StaticLinker'], T.List[str]]:
         '''
@@ -1409,7 +1409,7 @@ class Backend:
         return arr
 
     def write_test_serialisation(self, tests: T.List['Test'], datafile: T.BinaryIO) -> None:
-        pickle.dump(self.create_test_serialisation(tests), datafile)
+        meson_pickle.dump(self.create_test_serialisation(tests), datafile)
 
     def construct_target_rel_paths(self, t: build.BuildTargetProto, workdir: T.Optional[str]) -> T.List[str]:
         target_dir = self.get_target_dir(t)
@@ -1482,7 +1482,7 @@ class Backend:
         filename = os.path.join(self.environment.get_scratch_dir(),
                                 'regeninfo.dump')
         with open(filename, 'wb') as f:
-            pickle.dump(regeninfo, f)
+            meson_pickle.dump(regeninfo, f)
 
     def check_clock_skew(self, file_list: T.Iterable[str]) -> None:
         # If a file that leads to reconfiguration has a time
