@@ -96,15 +96,16 @@ class MesonMain(MesonInterpreterObject):
 
         if isinstance(prog, (str, mesonlib.File)):
             prog = self.interpreter.find_program_impl([prog])
-        prog = build.unwrap_local_program(prog)
-        if isinstance(prog, build.Executable):
+
+        cmd = build.unwrap_local_program(prog)
+        if isinstance(cmd, build.Executable):
             # This feels really hacky, but I'm not sure how else to fix
             # this without completely rewriting install script handling.
             # This is complicated by the fact that the install target
             # depends on all.
-            prog.get_target().build_by_default = True
+            cmd.get_target().build_by_default = True
 
-        largs.append(prog)
+        largs.append(cmd)
         largs.extend(args)
         es = self.interpreter.backend.get_executable_serialisation(largs, verbose=True)
         es.subproject = self.interpreter.subproject
