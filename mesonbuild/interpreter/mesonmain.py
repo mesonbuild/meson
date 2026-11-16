@@ -92,13 +92,12 @@ class MesonMain(MesonInterpreterObject):
     def _find_source_script(
             self, name: str, prog: build.CommandTypes,
             args: T.List[str]) -> ExecutableSerialisation:
-        largs: T.List[build.CommandTypes] = []
+        largs: T.List[build.BackendCommandTypes] = []
 
-        if isinstance(prog, build.LocalProgram):
-            prog = prog.program
         if isinstance(prog, (str, mesonlib.File)):
             prog = self.interpreter.find_program_impl([prog])
-        elif not isinstance(prog, Program):
+        prog = build.unwrap_local_program(prog)
+        if isinstance(prog, build.Executable):
             # This feels really hacky, but I'm not sure how else to fix
             # this without completely rewriting install script handling.
             # This is complicated by the fact that the install target
