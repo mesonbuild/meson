@@ -412,7 +412,7 @@ class GnomeModule(ExtensionModule):
             KwargInfo('source_dir', ContainerTypeInfo(list, str), default=[], listify=True),
         ],
     )
-    def compile_resources(self, state: 'ModuleState', args: T.Tuple[str, str | mesonlib.File | build.GeneratedTypes],
+    def compile_resources(self, state: 'ModuleState', args: T.Tuple[str, CustomTargetInputs],
                           kwargs: 'CompileResources') -> 'ModuleReturnValue':
         self.__print_gresources_warning(state)
         glib_version = self._get_native_glib_version(state)
