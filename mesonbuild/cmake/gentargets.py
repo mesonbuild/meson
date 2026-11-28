@@ -170,6 +170,12 @@ class CmakeTargets():
                 f'Duplicate CMake target: {full_target}'
             )
 
+        for internal_target in target.target_info.interface_internal_dependencies:
+            if internal_target not in self.targets:
+                raise InvalidArguments(
+                    f'CMake\'s target {internal_target} must be previously exported'
+                )
+
         self.targets[full_target] = target
 
     def set_policies(self, **kwargs: Any) -> bool:

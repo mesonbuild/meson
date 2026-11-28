@@ -1,0 +1,7 @@
+option(
+    'library_type',
+    type : 'combo',
+    choices : ['shared', 'static', 'both'],
+    value : 'shared',
+    description : 'Tipo da biblioteca'
+)
