@@ -2135,7 +2135,6 @@ class NinjaBackend(backends.Backend):
         deps.extend([self.get_dependency_filename(t) for t in target.link_depends])
 
         linkdirs: OrderedSet[str] = OrderedSet()
-        external_deps = target.external_deps.copy()
         target_deps = target.get_dependencies()
         for d in target_deps:
             # rlibs only store -l flags, not -L; help out rustc and always
@@ -2146,8 +2145,6 @@ class NinjaBackend(backends.Backend):
             # add to linkdirs.
             linkdirs.add(self.get_target_dir(d))
             deps.append(self.get_dependency_filename(d))
-            if isinstance(d, build.StaticLibrary):
-                external_deps.extend(d.external_deps)
             if d.uses_rust_abi():
                 if d not in target.link_targets and d not in target.link_whole_targets:
                     # Indirect Rust ABI dependency, we only need its path in linkdirs.
@@ -2184,7 +2181,7 @@ class NinjaBackend(backends.Backend):
             else:
                 args.append(f'-Clink-arg={lib}')
 
-        for e in external_deps:
+        for e in target.get_external_deps_recurse():
             prev: T.Optional[str] = None
             for prev, a in lookbehind(e.get_link_args()):
                 # If the same library appears as -l foo and foo.lib, rustc
@@ -3919,22 +3916,18 @@ https://gcc.gnu.org/bugzilla/show_bug.cgi?id=47485'''))
             # pkg-config puts the thread flags itself via `Cflags:`
             commands += linker.get_target_link_args(target)
             # External deps must be last because target link libraries may depend on them.
-            for dep in target.get_external_deps():
+            for dep in target.get_external_deps_recurse():
+                link_args = linker.get_dependency_link_args(dep)
+                # Ensure that native static libraries use Unix-style naming if necessary.
+                # Depending on the target/linker, rustc --print native-static-libs may
+                # output MSVC-style names. Converting these to Unix-style is safe, as the
+                # list contains only native static libraries.
+                if dep.name == '_rust_native_static_libs' and linker.get_argument_syntax() != 'msvc':
+                    from ..linkers.linkers import VisualStudioLikeLinker
+                    link_args = VisualStudioLikeLinker.native_args_to_unix(link_args)
                 # Extend without reordering or de-dup to preserve `-L -l` sets
                 # https://github.com/mesonbuild/meson/issues/1718
-                commands.extend_preserving_lflags(linker.get_dependency_link_args(dep))
-            for d in target.get_dependencies():
-                if isinstance(d, build.StaticLibrary):
-                    for dep in d.get_external_deps():
-                        link_args = linker.get_dependency_link_args(dep)
-                        # Ensure that native static libraries use Unix-style naming if necessary.
-                        # Depending on the target/linker, rustc --print native-static-libs may
-                        # output MSVC-style names. Converting these to Unix-style is safe, as the
-                        # list contains only native static libraries.
-                        if dep.name == '_rust_native_static_libs' and linker.get_argument_syntax() != 'msvc':
-                            from ..linkers.linkers import VisualStudioLikeLinker
-                            link_args = VisualStudioLikeLinker.native_args_to_unix(link_args)
-                        commands.extend_preserving_lflags(link_args)
+                commands.extend_preserving_lflags(link_args)
 
             # Add link args specific to this BuildTarget type that must not be overridden by dependencies
             commands += self.get_target_type_link_args_post_dependencies(target, linker)
