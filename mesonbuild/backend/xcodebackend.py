@@ -13,7 +13,7 @@ from .. import mesonlib
 from .. import mlog
 from ..arglist import CompilerArgs
 from ..dependencies.platform import AppleFrameworks
-from ..mesonlib import MesonBugException, MesonException
+from ..mesonlib import MesonBugException, MesonException, OrderedSet
 from ..linkers import StaticLinker
 from ..options import OptionKey
 
@@ -1038,10 +1038,13 @@ class XCodeBackend(backends.Backend):
             bt_dict.add_item('buildActionMask', 2147483647)
             file_list = PbxArray()
             bt_dict.add_item('files', file_list)
-            for dep in t.get_external_deps():
-                if dep.found() and isinstance(dep, AppleFrameworks):
-                    for f in dep.frameworks:
-                        file_list.add_item(self.native_frameworks[f], f'{f}.framework in Frameworks')
+            link_deps = t.get_external_deps() if isinstance(t, build.StaticLibrary) else t.get_external_deps_recurse()
+            # The same framework can be reached through several static libraries, deduplicate
+            frameworks = OrderedSet(f for dep in link_deps
+                                    if dep.found() and isinstance(dep, AppleFrameworks)
+                                    for f in dep.frameworks)
+            for f in frameworks:
+                file_list.add_item(self.native_frameworks[f], f'{f}.framework in Frameworks')
             bt_dict.add_item('runOnlyForDeploymentPostprocessing', 0)
 
     def generate_pbx_group(self, objects_dict: PbxDict) -> None:
@@ -1669,7 +1672,9 @@ class XCodeBackend(backends.Backend):
             cargs = []
             for dep in target.get_external_deps():
                 cargs += dep.get_compile_args()
-                ldargs += dep.get_link_args()
+            if not isinstance(target, build.StaticLibrary):
+                for dep in target.get_external_deps_recurse():
+                    ldargs += dep.get_link_args()
             for o in target.objects:
                 # Add extracted objects to the link line by hand.
                 if isinstance(o, build.ExtractedObjects):
