@@ -849,6 +849,11 @@ class RustModule(ExtensionModule):
         doctests: Doctest = self.interpreter.make_test(
             self.interpreter.current_node, (name, rustdoc_prog), tkwargs, Doctest)
 
+        # The base crate already bundles its link_whole libraries; linking
+        # them again in the doctest would define their symbols twice.
+        new_target.link_whole_targets = [t for t in new_target.link_whole_targets
+                                         if t not in base_target.link_whole_targets]
+
         # Note that the new_target is intentionally not returned, as it
         # is only reached via the base_target and never built by "ninja",
         # so we need to complete its initialization here
