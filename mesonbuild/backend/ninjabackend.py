@@ -1164,8 +1164,11 @@ class NinjaBackend(backends.Backend):
         if isinstance(target, build.SharedLibrary):
             self.generate_shsym(target)
         if target.uses_rust():
-            self.generate_rust_target(target, outname, final_obj_list, fortran_order_deps)
-            return
+            rust_order_deps, main_rust_file = self.generate_rust_sources(target)
+            # Uses Rust directly!
+            if main_rust_file is not None:
+                self.generate_rust_target(target, outname, final_obj_list, fortran_order_deps, rust_order_deps, main_rust_file)
+                return
 
         linker, stdlib_args = self.determine_linker_and_stdlib_args(target)
         elem = self.generate_link(target, outname, final_obj_list, linker, pch_objects, stdlib_args=stdlib_args)
@@ -2274,11 +2277,9 @@ class NinjaBackend(backends.Backend):
         return deps, project_deps, args
 
     def generate_rust_target(self, target: build.BuildTarget, target_name: str, obj_list: T.List[str],
-                             fortran_order_deps: T.List[File]) -> None:
-        orderdeps, main_rust_file = self.generate_rust_sources(target)
-        if main_rust_file is None:
-            raise RuntimeError('A Rust target has no Rust sources. This is weird. Also a bug. Please report')
-
+                             fortran_order_deps: T.List[File],
+                             orderdeps: T.List[str],
+                             main_rust_file: str) -> None:
         rustc = T.cast('RustCompiler', target.compilers['rust'])
         args = rustc.compiler_args()
 
