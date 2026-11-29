@@ -1684,6 +1684,29 @@ class BuildTarget(Target, BuildTargetProto):
                                if not is_link_whole))
         return result
 
+    @lru_cache(maxsize=None)
+    def get_external_deps_recurse(self) -> ImmutableListProtocol[dependencies.Dependency]:
+        """Get the external dependencies needed to link this target.
+
+        This includes the external dependencies of this target and of all the
+        static libraries whose objects are linked into it.  Unlike get_dependencies(),
+        this function also recurses into internal libraries bundled into an installed
+        static library, so that dependencies of the bundled library are included in
+        this target as well.
+        """
+        result: T.List[dependencies.Dependency] = []
+        visited: T.Set[StaticLibrary] = set()
+
+        def recurse(target: BuildTarget) -> None:
+            result.extend(target.get_external_deps())
+            for t in itertools.chain(target.link_targets, target.link_whole_targets):
+                if isinstance(t, StaticLibrary) and t not in visited:
+                    visited.add(t)
+                    recurse(t)
+
+        recurse(self)
+        return result
+
     def get_sources(self) -> T.List[File]:
         return self.sources
 
