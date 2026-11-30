@@ -2075,7 +2075,7 @@ class LinuxlikeTests(BasePlatformTests):
         Test that the internal dependencies of an installed static library are
         not passed to the linker, because the library already includes them.
         '''
-        testdir = os.path.join(self.common_test_dir, '307 static link order')
+        testdir = os.path.join(self.common_test_dir, '306 static link order')
         self.init(testdir)
         targets = self.introspect('--targets')
         prog = next(t for t in targets if t['name'] == 'prog-internallib')
