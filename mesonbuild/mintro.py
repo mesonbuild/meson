@@ -551,6 +551,7 @@ def run(options: argparse.Namespace) -> int:
     if options.builddir is not None:
         datadir = os.path.join(options.builddir, datadir)
     indent = 4 if options.indent else None
+    result: T.Union[dict, T.List[T.Any], T.Optional[str]] = None
     results: T.List[T.Tuple[str, T.Union[dict, T.List[T.Any], str]]] = []
 
     # TODO: This if clause is undocumented.
@@ -565,6 +566,11 @@ def run(options: argparse.Namespace) -> int:
         for key, val in INTRO_TYPES.items():
             if (not options.all and not getattr(options, key, False)) or not val.no_bd:
                 continue
+            if not options.all and key == 'minimum_meson_version':
+                result = INTRO_TYPES['minimum_meson_version'].no_bd(intr)
+                if result:
+                    print(result)
+                return 0
             results += [(key, val.no_bd(intr))]
         return print_results(options, results, indent)
 
@@ -596,6 +602,12 @@ def run(options: argparse.Namespace) -> int:
         if not options.all and not getattr(options, i, False):
             continue
         try:
+            if not options.all and i == 'minimum_meson_version':
+                result = load_info_file(infodir, i)
+                if result:
+                    print(result)
+                return 0
+
             results += [(i, load_info_file(infodir, i))]
         except FileNotFoundError:
             print('Introspection file {} does not exist.'.format(get_info_file(infodir, i)))
