@@ -13,6 +13,7 @@ from ..options import OptionKey
 
 import re
 import shlex
+import shutil
 import typing as T
 
 if T.TYPE_CHECKING:
@@ -138,13 +139,22 @@ def guess_nix_linker(env: 'Environment', compiler: T.List[str], comp_class: T.Ty
     value = env.lookup_binary_entry(for_machine, comp_class.language + '_ld')
     if value is not None:
         override = comp_class.use_linker_args(value[0], comp_version)
-        check_args += override
 
     if env.machines[for_machine].is_os2() and env.coredata.optstore.get_value_for(OptionKey('os2_emxomf')):
         check_args += ['-Zomf']
 
     mlog.debug('-----')
-    p, o, e = Popen_safe_logged(compiler + check_args, msg='Detecting linker via')
+    if value is not None and shutil.which(value[0]) is not None:
+        # An explicit linker was requested via <lang>_ld and it is directly
+        # executable. Invoke it directly with a plain version flag to determine
+        # its identity and version instead of routing the compiler-specific
+        # link arguments (e.g. '-z relro') and compiler-style flags (e.g.
+        # '-Wl,--version') through the compiler, which may not recognize them.
+        # See issue #13037.
+        p, o, e = Popen_safe_logged(value + ['--version'], msg='Detecting linker via')
+    else:
+        check_args += override
+        p, o, e = Popen_safe_logged(compiler + check_args, msg='Detecting linker via')
 
     v = search_version(o + e)
     linker: DynamicLinker

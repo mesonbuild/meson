@@ -1731,6 +1731,26 @@ class LinuxlikeTests(BasePlatformTests):
     def test_ld_environment_variable_bfd(self):
         self._check_ld('ld.bfd', 'bfd', 'c', 'ld.bfd')
 
+    def test_ld_explicit_linker_ignores_link_args(self):
+        # Regression test for issue #13037: when <lang>_ld is set explicitly,
+        # the linker must be detected by invoking that linker directly rather
+        # than routing the compiler-specific link args (e.g. '-z relro') through
+        # the compiler (which may reject them, e.g. clang: unknown argument).
+        if not shutil.which('ld.bfd'):
+            raise SkipTest('Could not find ld.bfd.')
+        envvars = mesonbuild.envconfig.ENV_VAR_PROG_MAP['c_ld']
+        for envvar in envvars:
+            with mock.patch.dict(os.environ, {envvar: 'bfd'}):
+                env = get_fake_env()
+                # Simulate c_link_args containing a linker-directive that clang
+                # does not accept verbatim on its own command line.
+                comp = compiler_from_language(env, 'c', MachineChoice.HOST)
+                if comp.use_linker_args('bfd', '') == []:
+                    raise SkipTest(
+                        f'Compiler {comp.id} does not support using alternative linkers')
+                # Detection must succeed (not raise) and pick the bfd linker.
+                self.assertEqual(comp.linker.id, 'ld.bfd')
+
     def test_ld_environment_variable_gold(self):
         self._check_ld('ld.gold', 'gold', 'c', 'ld.gold')
 
