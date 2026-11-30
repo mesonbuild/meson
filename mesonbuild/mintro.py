@@ -460,7 +460,21 @@ def list_projinfo_from_source(intr: IntrospectionInterpreter) -> T.Dict[str, T.U
     intr.project_data['subproject_dir'] = intr.subproject_dir
     return intr.project_data
 
-def print_results(options: argparse.Namespace, results: T.Sequence[T.Tuple[str, T.Union[dict, T.List[T.Any]]]], indent: T.Optional[int]) -> int:
+def list_minver(coredata: cdata.CoreData, builddata: build.Build, backend: backends.Backend) -> T.Optional[str]:
+    mesonmin = mesonlib.project_meson_versions['']
+    if isinstance(mesonmin, mesonlib.Range) and mesonmin.min and mesonmin.min_eq:
+        return str(mesonmin.min)
+    return None
+
+def list_minver_from_source(intr: IntrospectionInterpreter) -> T.Optional[str]:
+    minver = intr.project_data.get('meson_version')
+    if minver:
+        r = mesonlib.version_check_to_range([minver])
+        if r.min and r.min_eq:
+            return str(r.min)
+    return None
+
+def print_results(options: argparse.Namespace, results: T.Sequence[T.Tuple[str, T.Union[dict, T.List[T.Any], str]]], indent: T.Optional[int]) -> int:
     if not results and not options.force_dict:
         print('No command specified')
         return 1
@@ -491,8 +505,8 @@ def load_info_file(infodir: str, kind: T.Optional[str] = None) -> T.Any:
 @dataclasses.dataclass
 class IntroCommand:
     desc: str
-    func: T.Optional[T.Callable[[cdata.CoreData, build.Build, backends.Backend], T.Union[dict, list]]] = None
-    no_bd: T.Optional[T.Callable[[IntrospectionInterpreter], T.Union[dict, list]]] = None
+    func: T.Optional[T.Callable[[cdata.CoreData, build.Build, backends.Backend], T.Union[dict, list, str]]] = None
+    no_bd: T.Optional[T.Callable[[IntrospectionInterpreter], T.Union[dict, list, str]]] = None
 
     def __post_init__(self) -> None:
         self.desc += '.'
@@ -509,6 +523,7 @@ INTRO_TYPES: T.Mapping[str, IntroCommand] = {
     'install_plan': IntroCommand('List all installed files and directories with their details', func=list_install_plan),
     'machines': IntroCommand('Information about host, build, and target machines', func=list_machines),
     'projectinfo': IntroCommand('Information about projects', func=list_projinfo, no_bd=list_projinfo_from_source),
+    'minimum_meson_version': IntroCommand('List minimum required meson version', func=list_minver, no_bd=list_minver_from_source),
     'targets': IntroCommand('List top level targets', func=list_targets, no_bd=list_targets_from_source),
     'tests': IntroCommand('List all unit tests', func=list_tests),
 }
@@ -536,7 +551,7 @@ def run(options: argparse.Namespace) -> int:
     if options.builddir is not None:
         datadir = os.path.join(options.builddir, datadir)
     indent = 4 if options.indent else None
-    results: T.List[T.Tuple[str, T.Union[dict, T.List[T.Any]]]] = []
+    results: T.List[T.Tuple[str, T.Union[dict, T.List[T.Any], str]]] = []
 
     # TODO: This if clause is undocumented.
     if os.path.basename(options.builddir) == environment.build_filename:
@@ -590,7 +605,7 @@ def run(options: argparse.Namespace) -> int:
 
 updated_introspection_files: T.List[str] = []
 
-def write_intro_info(intro_info: T.Sequence[T.Tuple[str, T.Union[dict, T.List[T.Any]]]], info_dir: str) -> None:
+def write_intro_info(intro_info: T.Sequence[T.Tuple[str, T.Union[dict, T.List[T.Any], str]]], info_dir: str) -> None:
     for kind, data in intro_info:
         out_file = os.path.join(info_dir, f'intro-{kind}.json')
         tmp_file = os.path.join(info_dir, 'tmp_dump.json')
@@ -602,7 +617,7 @@ def write_intro_info(intro_info: T.Sequence[T.Tuple[str, T.Union[dict, T.List[T.
 
 def generate_introspection_file(builddata: build.Build, backend: backends.Backend) -> None:
     coredata = builddata.environment.get_coredata()
-    intro_info: T.List[T.Tuple[str, T.Union[dict, T.List[T.Any]]]] = []
+    intro_info: T.List[T.Tuple[str, T.Union[dict, T.List[T.Any], str]]] = []
 
     for key, val in INTRO_TYPES.items():
         if not val.func:
