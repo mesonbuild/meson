@@ -4164,6 +4164,7 @@ class AllPlatformTests(BasePlatformTests):
             'installed',
             'install_plan',
             'machines',
+            'minimum_meson_version',
             'projectinfo',
             'targets',
             'tests',
