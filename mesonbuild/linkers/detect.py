@@ -153,7 +153,8 @@ def guess_nix_linker(env: 'Environment', compiler: T.List[str], comp_class: T.Ty
         # See issue #13037.
         p, o, e = Popen_safe_logged(value + ['--version'], msg='Detecting linker via')
     else:
-        check_args += override
+        if value is not None:
+            check_args += override
         p, o, e = Popen_safe_logged(compiler + check_args, msg='Detecting linker via')
 
     v = search_version(o + e)
