@@ -420,13 +420,16 @@ def list_machines(coredata: cdata.CoreData, builddata: build.Build, backend: bac
     return machines
 
 def list_projinfo(coredata: cdata.CoreData, builddata: build.Build, backend: backends.Backend) -> T.Dict[str, T.Union[str, T.List[str], T.List[T.Dict[str, str]]]]:
+    meson_version = mesonlib.project_meson_versions['']
     result: T.Dict[str, T.Union[str, T.List[str], T.List[T.Dict[str, str]]]] = {
         'version': builddata.project_version,
         'descriptive_name': builddata.project_name,
         'license': builddata.dep_manifest[builddata.project_name].license,
         'license_files': [f[1].fname for f in builddata.dep_manifest[builddata.project_name].license_files],
         'subproject_dir': builddata.subproject_dir,
+        'meson_version': str(meson_version) if isinstance(meson_version, mesonlib.Range) else None,
     }
+
     subprojects = []
     seen = set([''])
     for k, build_proj in itertools.chain(builddata.projects.host.items(),

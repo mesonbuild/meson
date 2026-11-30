@@ -141,7 +141,16 @@ class IntrospectionInterpreter(AstInterpreter):
         # no ``license`` argument is specified in the ``project()`` call.
         proj_license = _str_list(kwargs.get('license', None)) or ['unknown']
         proj_license_files = _str_list(kwargs.get('license_files', None)) or []
-        self.project_data = {'descriptive_name': proj_name, 'version': proj_vers, 'license': proj_license, 'license_files': proj_license_files}
+        proj_meson_version = kwargs.get('meson_version', None)
+        if isinstance(proj_meson_version, ElementaryNode):
+            proj_meson_version = proj_meson_version.value
+        self.project_data = {
+                'descriptive_name': proj_name,
+                'version': proj_vers,
+                'license': proj_license,
+                'license_files': proj_license_files,
+                'meson_version': proj_meson_version,
+        }
 
         self._load_option_file()
         self.project_default_options = self._get_default_options(kwargs)
