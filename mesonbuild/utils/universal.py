@@ -1480,34 +1480,83 @@ def do_replacement_meson(regex: T.Pattern[str], line: str,
                          confdata: T.Union[T.Dict[str, T.Tuple[str, T.Optional[str]]], 'ConfigurationData']) -> T.Tuple[str, T.Set[str]]:
     missing_variables: T.Set[str] = set()
 
-    def variable_replace(match: T.Match[str]) -> str:
-        # Pairs of escape characters before '@', '\@', '${' or '\${'
-        if match.group(0).endswith('\\'):
-            num_escapes = match.end(0) - match.start(0)
-            return '\\' * (num_escapes // 2)
-        # \@escaped\@ variables
-        elif match.groupdict().get('escaped') is not None:
-            return match.group('escaped')[1:-2]+'@'
-        else:
-            # Template variable to be replaced
-            varname = match.group('variable')
-            var_str = ''
-            if varname in confdata:
-                var, _ = confdata.get(varname)
-                if isinstance(var, str):
-                    var_str = var
-                elif isinstance(var, int):
-                    if isinstance(var, bool):
-                        msg = f'Variable substitution with boolean value {varname!r} is deprecated.'
-                        mlog.deprecation(msg)
-                    var_str = str(var)
-                else:
-                    raise MesonBugException(f'Tried to replace variable {varname!r} value with '
-                                            f'something other than a string or int: {var!r}')
+    # A single left-to-right scan is used instead of a single ``re.sub`` pass so
+    # that escape sequences (``\\`` and ``\@``) and variable substitutions
+    # (``@var@``) are resolved with a well defined precedence.  The previous
+    # regex based implementation used a negative look-behind (``(?<!\\)``) to
+    # avoid substituting variables preceded by a backslash, but that also
+    # prevented substitution of a variable that followed an *even* number of
+    # backslashes (e.g. ``\\@var@``), see issue #13697.
+    #
+    # Scanning strictly left to right means that once a pair of backslashes has
+    # been consumed as a literal backslash, the following ``@var@`` is no longer
+    # considered escaped and is substituted normally, while a single backslash
+    # before ``@`` keeps its historical escaping behaviour.
+    var_regex = re.compile(r'@([-a-zA-Z0-9_]+)@')
+    escaped_regex = re.compile(r'\\@([-a-zA-Z0-9_]+)\\@')
+
+    out: T.List[str] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        c = line[i]
+        if c == '\\':
+            nxt = line[i + 1] if i + 1 < n else ''
+            if nxt == '\\':
+                # A pair of backslashes collapses to a single literal backslash.
+                # The character following the pair is then processed afresh, so
+                # a subsequent ``@var@`` is substituted (issue #13697).
+                out.append('\\')
+                i += 2
+                continue
+            elif nxt == '@':
+                # ``\@name\@`` is an escaped whole variable -> literal ``@name@``.
+                esc = escaped_regex.match(line, i)
+                if esc is not None:
+                    out.append('@' + esc.group(1) + '@')
+                    i = esc.end()
+                    continue
+                # Otherwise keep the backslash verbatim (historical behaviour).
+                out.append('\\')
+                i += 1
+                continue
             else:
-                missing_variables.add(varname)
-            return var_str
-    return re.sub(regex, variable_replace, line), missing_variables
+                # A lone backslash before anything else is kept verbatim.
+                out.append('\\')
+                i += 1
+                continue
+        elif c == '@':
+            match = var_regex.match(line, i)
+            if match is not None:
+                varname = match.group(1)
+                var_str = ''
+                if varname in confdata:
+                    var, _ = confdata.get(varname)
+                    if isinstance(var, str):
+                        var_str = var
+                    elif isinstance(var, int):
+                        if isinstance(var, bool):
+                            msg = f'Variable substitution with boolean value {varname!r} is deprecated.'
+                            mlog.deprecation(msg)
+                        var_str = str(var)
+                    else:
+                        raise MesonBugException(f'Tried to replace variable {varname!r} value with '
+                                                f'something other than a string or int: {var!r}')
+                else:
+                    missing_variables.add(varname)
+                out.append(var_str)
+                i = match.end()
+                continue
+            else:
+                # A lone '@' that does not start a variable.
+                out.append('@')
+                i += 1
+                continue
+        else:
+            out.append(c)
+            i += 1
+
+    return ''.join(out), missing_variables
 
 def do_replacement_cmake(line: str, at_only: bool,
                          confdata: T.Union[T.Dict[str, T.Tuple[str, T.Optional[str]]], 'ConfigurationData']) -> T.Tuple[str, T.Set[str]]:
