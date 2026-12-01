@@ -190,6 +190,7 @@ if T.TYPE_CHECKING:
         decorator: str
         function_prefix: str
         body_prefix: str
+        subdir: T.Optional[str]
 
     class MkEnums(_MkEnumsCommon):
 
@@ -2000,6 +2001,7 @@ class GnomeModule(ExtensionModule):
             KwargInfo('function_prefix', str, default=''),
             KwargInfo('body_prefix', str, default=''),
             KwargInfo('decorator', str, default=''),
+            KwargInfo('subdir', (str, NoneType), since='1.14.0'),
         ],
     )
     def mkenums_simple(self, state: 'ModuleState', args: T.Tuple[str], kwargs: 'MkEnumsSimple') -> ModuleReturnValue:
@@ -2106,10 +2108,18 @@ class GnomeModule(ExtensionModule):
             G_END_DECLS'''))
         h_cmd.append('@INPUT@')
 
+        install_dir = kwargs['install_dir']
+        subdir = kwargs['subdir']
+        if subdir is not None:
+            if install_dir is not None:
+                raise mesonlib.MesonBugException(
+                    'gnome.mkenums_simple: cannot specify both "install_dir" and "subdir". Use only one.')
+            install_dir = subdir
+
         h_file = self._make_mkenum_impl(
             state, sources, hdr_filename, h_cmd,
             install=kwargs['install_header'],
-            install_dir=kwargs['install_dir'])
+            install_dir=install_dir)
 
         return ModuleReturnValue([c_file, h_file], [c_file, h_file])
 

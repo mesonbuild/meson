@@ -173,3 +173,8 @@ main = configure_file(
 
 enumexe7 = executable('enumprog7', main, enums7, dependencies : gobj)
 test('enum test 7', enumexe7)
+
+# Install the generated header into a subdirectory of the include dir.
+enums8 = gnome.mkenums_simple('enums8', sources : 'meson-sample.h',
+                              install_header : true,
+                              subdir : 'meson-test-enum')
