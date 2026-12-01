@@ -131,8 +131,16 @@ def guess_nix_linker(env: 'Environment', compiler: T.List[str], comp_class: T.Ty
     system = env.machines[for_machine].system
     ldflags = T.cast('T.List[str]', env.coredata.optstore.get_value_for(
         OptionKey(f'{comp_class.language}_link_args', machine=for_machine)))
-    extra_args += comp_class._unix_args_to_native(ldflags, env.machines[for_machine])
+    ldflags_native = comp_class._unix_args_to_native(ldflags, env.machines[for_machine])
+    # The ``--version`` probe below asks the *compiler driver* to report the
+    # underlying linker version. User supplied ``<lang>_link_args`` may contain
+    # linker-only flags (e.g. ``-z relro`` or ``--icf=all``) that the compiler
+    # driver does not understand and rejects, which makes linker detection fail
+    # outright (see issue #13037). Those flags are not needed to *identify* the
+    # linker, so keep them out of the version probe while still forwarding them
+    # to the follow-up detection invocations and the actual link.
     check_args = comp_class.LINKER_OPTION_STYLE.wrap(['--version']) + extra_args
+    extra_args = extra_args + ldflags_native
 
     override: T.List[str] = []
     value = env.lookup_binary_entry(for_machine, comp_class.language + '_ld')

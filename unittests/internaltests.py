@@ -3477,6 +3477,31 @@ InstalledDir: /usr/bin'''), '14.0.0-1ubuntu1.1')
                     fname, set(), '', '', {}, system='linux', verbose=False)
                 mock_fix_darwin.assert_not_called()
 
+    def test_linker_detection_ignores_link_args_in_version_probe(self) -> None:
+        # Issue #13037: user supplied ``<lang>_link_args`` must not be passed to
+        # the ``--version`` linker-detection probe. Linker-only flags such as
+        # ``--build-id=sha1`` are rejected by the compiler driver and would make
+        # linker detection fail outright.
+        from mesonbuild.linkers import detect as linker_detect
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = get_fake_env(bdir=tmpdir)
+            clang = ClangCCompiler([], ['clang'], '19.0', MachineChoice.HOST, env)
+            with mock.patch.object(env.coredata.optstore, 'get_value_for',
+                                   return_value=['--build-id=sha1']):
+                captured = {}
+
+                def fake_popen(cmd, **kwargs):
+                    if 'cmd' not in captured:
+                        captured['cmd'] = cmd
+                    return (0, 'LLD 19.0.0', '')
+
+                with mock.patch.object(linker_detect, 'Popen_safe_logged', fake_popen):
+                    linker_detect.guess_nix_linker(
+                        env, clang.exelist, ClangCCompiler, clang.version,
+                        MachineChoice.HOST)
+
+            self.assertNotIn('--build-id=sha1', captured['cmd'])
+
     def test_is_lib_filename(self) -> None:
         from mesonbuild.utils.universal import is_lib_filename
 
