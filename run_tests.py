@@ -298,6 +298,7 @@ def run_configure_inprocess(commandlist: T.List[str], env: T.Optional[T.Dict[str
     stdout = StringIO()
     returncode = 0
     with mock.patch.dict(os.environ, env or {}), mock.patch.object(sys, 'stdout', stdout), mock.patch.object(sys, 'stderr', stderr):
+        clear_meson_configure_class_caches()
         try:
             returncode = mesonmain.run(commandlist, get_meson_script())
         except Exception:
@@ -306,8 +307,6 @@ def run_configure_inprocess(commandlist: T.List[str], env: T.Optional[T.Dict[str
                 traceback.print_exc()
             else:
                 raise
-        finally:
-            clear_meson_configure_class_caches()
     return returncode, stdout.getvalue(), stderr.getvalue()
 
 def run_configure_external(full_command: T.List[str], env: T.Optional[T.Dict[str, str]] = None) -> T.Tuple[int, str, str]:
