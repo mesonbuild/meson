@@ -3490,3 +3490,57 @@ InstalledDir: /usr/bin'''), '14.0.0-1ubuntu1.1')
         self.assertFalse(is_lib_filename('libfoo.so.txt'))
         self.assertFalse(is_lib_filename('foo.c'))
         self.assertFalse(is_lib_filename('foo.exe'))
+
+    def test_config_tool_find_config_version_matching(self) -> None:
+        from mesonbuild.dependencies.configtool import ConfigToolDependency
+
+        class DummyConfigTool(ConfigToolDependency):
+            tool_name = 'llvm-config'
+            tools = ['llvm-config-6.0', 'llvm-config-4.2', 'llvm-config-4.0', 'llvm-config-3.9']
+
+            def __init__(self, env, versions_map):
+                self.env = env
+                self.for_machine = MachineChoice.HOST
+                self._versions_map = versions_map
+
+            def _check_and_get_version(self, tool, returncode):
+                return True, self._versions_map[tool[0]]
+
+        def make_prog(name):
+            p = mock.Mock()
+            p.found.return_value = True
+            p.get_command.return_value = [name]
+            return p
+
+        env = get_fake_env()
+        # Case 1: newer non-matching version checked before older matching version
+        dep = DummyConfigTool(env, {'llvm-config-6.0': '6.0.0', 'llvm-config-4.0': '4.0.0'})
+        with mock.patch('mesonbuild.dependencies.configtool.find_external_program',
+                        return_value=[make_prog('llvm-config-6.0'), make_prog('llvm-config-4.0')]):
+            self.assertEqual(dep.find_config(['>=4', '<5']), (['llvm-config-4.0'], '4.0.0'))
+
+        # Case 2: matching version checked before newer non-matching version
+        with mock.patch('mesonbuild.dependencies.configtool.find_external_program',
+                        return_value=[make_prog('llvm-config-4.0'), make_prog('llvm-config-6.0')]):
+            self.assertEqual(dep.find_config(['>=4', '<5']), (['llvm-config-4.0'], '4.0.0'))
+
+        # Case 3: multiple matching versions and non-matching higher version picks highest match
+        dep3 = DummyConfigTool(env, {
+            'llvm-config-6.0': '6.0.0',
+            'llvm-config-4.0': '4.0.0',
+            'llvm-config-4.2': '4.2.0',
+        })
+        with mock.patch(
+                'mesonbuild.dependencies.configtool.find_external_program',
+                return_value=[
+                    make_prog('llvm-config-6.0'),
+                    make_prog('llvm-config-4.0'),
+                    make_prog('llvm-config-4.2'),
+                ]):
+            self.assertEqual(dep3.find_config(['>=4', '<5']), (['llvm-config-4.2'], '4.2.0'))
+
+        # Case 4: no matching versions reports highest found version with tool=None
+        dep4 = DummyConfigTool(env, {'llvm-config-3.9': '3.9.0', 'llvm-config-6.0': '6.0.0'})
+        with mock.patch('mesonbuild.dependencies.configtool.find_external_program',
+                        return_value=[make_prog('llvm-config-3.9'), make_prog('llvm-config-6.0')]):
+            self.assertEqual(dep4.find_config(['>=4', '<5']), (None, '6.0.0'))
