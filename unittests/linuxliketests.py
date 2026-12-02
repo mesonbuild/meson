@@ -2158,9 +2158,13 @@ class LinuxlikeTests(BasePlatformTests):
         native_file = os.path.join(self.builddir, 'zig.ini')
         with open(native_file, 'w', encoding='utf-8') as f:
             f.write(f"[binaries]\nc = [{zig!r}, 'cc']\nar = [{zig!r}, 'ar']\n")
-        testdir = os.path.join(self.common_test_dir, '5 linkstatic')
-        self.init(testdir, extra_args=['--native-file', native_file])
-        self.build()
-        self.run_tests()
-        with open(os.path.join(self.builddir, 'libmylib.a'), 'rb') as f:
-            self.assertEqual(f.read(8), b'!<arch>\n')
+        # Zig cannot parse escaped spaces in response files. Use a source path
+        # without spaces so this test also exercises linking with response files.
+        with tempfile.TemporaryDirectory() as tmpdir:
+            testdir = os.path.join(os.path.realpath(tmpdir), 'src')
+            shutil.copytree(os.path.join(self.common_test_dir, '5 linkstatic'), testdir)
+            self.init(testdir, extra_args=['--native-file', native_file])
+            self.build()
+            self.run_tests()
+            with open(os.path.join(self.builddir, 'libmylib.a'), 'rb') as f:
+                self.assertEqual(f.read(8), b'!<arch>\n')
