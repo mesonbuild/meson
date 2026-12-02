@@ -288,6 +288,7 @@ def clear_meson_configure_class_caches() -> None:
     CCompiler.find_library_cache.clear()
     CCompiler.find_framework_cache.clear()
     PkgConfigInterface.class_impl.assign({}, {})
+    PkgConfigInterface.class_cli_impl.assign({}, {})
     CMakeDependency.class_cmakeinfo.assign(None, None)
     CMakeExecutor.class_cmake_cache.clear()
     mesonlib.project_meson_versions.clear()
