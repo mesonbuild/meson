@@ -40,6 +40,13 @@ Debian or Ubuntu:
 ```console
 $ sudo apt-get install python3 ninja-build meson
 ```
+
+openSUSE:
+
+```console
+$ sudo zypper install python3 ninja meson
+```
+
 *Due to our frequent release cycle and development speed, distro packaged software may quickly become outdated.*
 
 Installation using Python
@@ -49,9 +56,19 @@ Requirements: **pip3**
 This is the best way to receive the most up-to-date version of Mesonbuild.
 
 First, install dependencies using the package manager:
+
+Debian or Ubuntu:
+
 ```console
 $ sudo apt-get install python3 python3-pip python3-setuptools \
                        python3-wheel ninja-build
+```
+
+openSUSE:
+
+```console
+$ sudo zypper install python3 python3-pip python3-setuptools \
+                     python3-wheel ninja
 ```
 
 Then, install meson as a local user (recommended):
