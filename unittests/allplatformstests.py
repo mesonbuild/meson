@@ -3630,6 +3630,7 @@ class AllPlatformTests(BasePlatformTests):
             'version': 'undefined',
             'license': ['unknown'],
             'license_files': [],
+            'meson_version': None,
             'subproject_dir': 'subprojects',
             'subprojects': [
                 {
@@ -4092,6 +4093,7 @@ class AllPlatformTests(BasePlatformTests):
                 'license': ['unknown'],
                 'license_files': [],
                 'descriptive_name': 'introspection',
+                'meson_version': None,
                 'subproject_dir': 'subprojects',
                 'subprojects': []
             })
@@ -4162,6 +4164,7 @@ class AllPlatformTests(BasePlatformTests):
             'installed',
             'install_plan',
             'machines',
+            'minimum_meson_version',
             'projectinfo',
             'targets',
             'tests',
