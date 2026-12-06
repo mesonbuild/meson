@@ -1967,7 +1967,10 @@ def Popen_safe(args: T.List[str], write: T.Optional[str] = None,
                stderr: T.Union[None, T.TextIO, T.BinaryIO, int] = subprocess.PIPE,
                **kwargs: T.Any) -> T.Tuple['subprocess.Popen[str]', str, str]:
     import locale
-    encoding = locale.getpreferredencoding()
+    if sys.version_info >= (3, 11):
+        encoding = locale.getencoding()
+    else:
+        encoding = locale.getpreferredencoding()
     # Stdin defaults to DEVNULL otherwise the command run by us here might mess
     # up the console and ANSI colors will stop working on Windows.
     # If write is not None, set stdin to PIPE so data can be sent.
