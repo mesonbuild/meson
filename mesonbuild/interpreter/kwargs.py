@@ -386,6 +386,7 @@ class BaseBuildTarget(TypedDict):
     name_prefix: T.Optional[str]
     name_suffix: T.Optional[str]
     native: MachineChoice
+    odin_collections: T.Dict[str, str]
     objects: T.List[BuildTargetObjects]
     override_options: T.Dict[str, options.ElementaryOptionValues]
     depend_files: NotRequired[T.List[File]]
@@ -410,6 +411,7 @@ class BuildTarget(BaseBuildTarget):
     install_vala_gir: T.Union[str, bool, None]
     rust_crate_type: T.Optional[Literal['bin', 'lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro']]
     rust_dependency_map: T.Dict[str, str]
+    odin_collections: T.Dict[str, str]
     swift_interoperability_mode: Literal['c', 'cpp']
     swift_module_name: str
     sources: SourcesVarargsType
@@ -548,6 +550,7 @@ class FuncDeclareDependency(TypedDict):
     link_whole: T.List[build.StaticTypes]
     link_with: T.List[build.LinkableTypes]
     objects: T.List[build.ExtractedObjects]
+    odin_collections: T.Dict[str, str]
     sources: T.List[str | build.TargetSources]
     variables: T.Dict[str, str]
     version: T.Optional[str]

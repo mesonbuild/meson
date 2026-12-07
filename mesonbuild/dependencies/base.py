@@ -152,6 +152,7 @@ class Dependency(HoldableObject):
         self.extra_files: T.List[mesonlib.File] = []
         self.include_type = kwargs.get('include_type', 'preserve')
         self.ext_deps: T.List[Dependency] = []
+        self.odin_collections: T.Dict[str, str] = {}
         self.d_features: T.DefaultDict[str, T.List[T.Any]] = collections.defaultdict(list)
         self.featurechecks: T.List['FeatureCheckBase'] = []
         self.feature_since: T.Optional[T.Tuple[str, str]] = None
@@ -318,7 +319,8 @@ class InternalDependency(Dependency):
                  d_module_versions: T.Optional[T.List[T.Union[str, int]]] = None,
                  d_import_dirs: T.Optional[T.List['IncludeDirs']] = None,
                  objects: T.Optional[T.List['ExtractedObjects']] = None,
-                 name: T.Optional[str] = None):
+                 name: T.Optional[str] = None,
+                 odin_collections: T.Optional[T.Dict[str, str]] = None):
         super().__init__({'native': MachineChoice.HOST})  # TODO: does the native key actually matter
         self.version = version
         self.is_found = True
@@ -331,6 +333,7 @@ class InternalDependency(Dependency):
         self.sources = list(sources or [])
         self.extra_files = list(extra_files or [])
         self.ext_deps = ext_deps or []
+        self.odin_collections = odin_collections or {}
         self.variables = variables or {}
         self.objects = objects or []
         if d_module_versions:
@@ -381,7 +384,8 @@ class InternalDependency(Dependency):
         return type(self)(
             self.version, final_includes, final_embed, final_compile_args,
             final_link_args, final_libraries, final_whole_libraries,
-            final_sources, final_extra_files, final_deps, self.variables, [], [], [], self.name)
+            final_sources, final_extra_files, final_deps, self.variables, [], [], [], self.name,
+            odin_collections=self.odin_collections)
 
     def get_include_dirs(self) -> T.List['IncludeDirs']:
         from ..build import IncludeDirs

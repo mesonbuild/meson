@@ -46,6 +46,7 @@ if T.TYPE_CHECKING:
     from ..compilers.compilers import Language
     from ..compilers.cs import CsCompiler
     from ..compilers.fortran import FortranCompiler
+    from ..compilers.odin import OdinCompiler
     from ..compilers.mixins.visualstudio import MSVCCompiler
     from ..compilers.rust import RustCompiler
     from ..compilers.swift import SwiftCompiler
@@ -1163,8 +1164,13 @@ class NinjaBackend(backends.Backend):
 
         if isinstance(target, build.SharedLibrary):
             self.generate_shsym(target)
+        if target.uses_rust() and target.uses_odin():
+            raise MesonException('A target cannot use both Rust and Odin sources.')
         if target.uses_rust():
             self.generate_rust_target(target, outname, final_obj_list, fortran_order_deps)
+            return
+        if target.uses_odin():
+            self.generate_odin_target(target, outname, final_obj_list, fortran_order_deps)
             return
 
         linker, stdlib_args = self.determine_linker_and_stdlib_args(target)
@@ -2322,6 +2328,102 @@ class NinjaBackend(backends.Backend):
             args += deps_args
             target.doctests.cmd_args = args.to_native() + [main_rust_file] + target.doctests.cmd_args
 
+    def generate_odin_target(self, target: build.BuildTarget, target_name: str, obj_list: T.List[str],
+                             order_deps: T.List[File]) -> None:
+        odin = T.cast('OdinCompiler', target.compilers['odin'])
+        source_paths: T.List[str] = []
+        generated_paths: T.List[str] = []
+        collection_dirs = sorted({
+            os.path.normpath(os.path.abspath(path))
+            for path in target.odin_collections.values()
+        })
+
+        def in_collection(path: str) -> bool:
+            absolute = os.path.normcase(os.path.abspath(os.path.join(self.environment.get_build_dir(), path)))
+            for collection_dir in collection_dirs:
+                root = os.path.normcase(collection_dir)
+                try:
+                    if os.path.commonpath([absolute, root]) == root:
+                        return True
+                except ValueError:
+                    continue
+            return False
+
+        for source in target.get_sources():
+            if not source.endswith('.odin'):
+                continue
+            if isinstance(source, File):
+                path = source.rel_to_builddir(self.build_to_src)
+            else:
+                path = source
+            if not in_collection(path):
+                source_paths.append(path)
+
+        for generated in target.get_generated_sources():
+            for output in generated.get_outputs():
+                path = (os.path.join(self.get_target_private_dir(target), output)
+                        if isinstance(generated, GeneratedList)
+                        else os.path.join(generated.get_builddir(), output))
+                generated_paths.append(path)
+                if path.endswith('.odin') and not in_collection(path):
+                    source_paths.append(path)
+
+        if target.structured_sources:
+            raise MesonException('Odin targets do not support structured_sources; pass files from one package directory.')
+        if not source_paths:
+            raise MesonException(f'Odin target {target.name!r} has no .odin source files.')
+
+        package_dirs = {os.path.normcase(os.path.abspath(os.path.join(self.environment.get_build_dir(), os.path.dirname(path) or '.')))
+                        for path in source_paths}
+        if len(package_dirs) != 1:
+            raise MesonException(
+                f'Odin target {target.name!r} has source files from different package directories. '
+                'Each Odin target must name one entry package.')
+        package_dir = os.path.dirname(source_paths[0]) or '.'
+
+        if isinstance(target, build.StaticLibrary):
+            build_mode = 'static'
+        elif isinstance(target, build.SharedLibrary):
+            build_mode = 'shared'
+        elif isinstance(target, build.Executable):
+            build_mode = 'exe'
+        else:
+            raise MesonException(f'Odin does not support target type {target.typename!r}.')
+
+        args = compilers.get_base_compile_args(target, odin, self.environment)
+        args += self.generate_basic_compiler_args(target, odin)
+        args += target.get_extra_args('odin')
+        args += [f'-build-mode:{build_mode}']
+        args += compilers.get_base_link_args(target, odin, self.environment)
+        args += odin.get_collection_args(target.odin_collections, args)
+
+        linker_args = odin.get_build_link_args(target, self.build)
+        linker_args += odin.get_target_link_args(target)
+        linker_args += self.build_target_link_arguments(odin, target.get_dependencies())
+        linker_args += obj_list
+        for dep in target.get_external_deps():
+            if dep.found():
+                linker_args += odin.get_dependency_link_args(dep)
+        args += odin.get_linker_args(linker_args)
+
+        package_absolute = os.path.join(self.environment.get_build_dir(), package_dir)
+        inputs = [package_dir] if os.path.isdir(package_absolute) else source_paths
+        inputs.extend(path for path in collection_dirs if os.path.isdir(path))
+        elem = NinjaBuildElement(self.all_outputs, target_name, self.compiler_to_rule_name(odin), inputs)
+        if generated_paths:
+            elem.add_orderdep(generated_paths)
+        elem.add_orderdep(self.order_deps_to_strings(target, order_deps))
+        target_deps = [self.get_target_filename_for_linking(dep) for dep in target.get_dependencies()]
+        elem.add_dep(target_deps)
+        elem.add_dep(obj_list)
+        elem.add_item('PACKAGE', package_dir)
+        elem.add_item('COLLECTION_DIRS', collection_dirs)
+        elem.add_item('ARGS', args)
+        depfile = os.path.join(self.get_target_private_dir(target), target.name + '.d')
+        elem.add_item('DEPFILE', depfile)
+        self.add_build(elem)
+        self.create_target_source_introspection(target, odin, args, source_paths, [])
+
     @staticmethod
     def get_rule_suffix(for_machine: MachineChoice) -> str:
         return PerMachine('_FOR_BUILD', '')[for_machine]
@@ -2636,6 +2738,17 @@ class NinjaBackend(backends.Backend):
         self.add_rule(NinjaRule(rule, command, [], description, deps=depstyle,
                                 depfile=depfile))
 
+    def generate_odin_compile_rules(self, compiler: 'OdinCompiler') -> None:
+        rule = self.compiler_to_rule_name(compiler)
+        command = self.environment.get_build_command() + [
+            '--internal', 'odin', '$DEPFILE_UNQUOTED', '$out', '$COLLECTION_DIRS', '--',
+        ]
+        command += compiler.get_exelist() + ['$PACKAGE', '$ARGS']
+        command += NinjaCommandArg.list(compiler.get_dependency_gen_args('$out', '$DEPFILE'), Quoting.none)
+        command += NinjaCommandArg.list(compiler.get_output_args('$out'), Quoting.none)
+        self.add_rule(NinjaRule(rule, command, [], 'Compiling Odin target $out',
+                                deps='gcc', depfile='$DEPFILE', restat=True))
+
     def generate_swift_compile_rules(self, compiler: SwiftCompiler) -> None:
         rule = self.compiler_to_rule_name(compiler)
         wd_args = compiler.get_working_directory_args('$RUNDIR')
@@ -2737,6 +2850,9 @@ https://gcc.gnu.org/bugzilla/show_bug.cgi?id=47485'''))
             return
         if langname == 'rust':
             self.generate_rust_compile_rules(T.cast('RustCompiler', compiler))
+            return
+        if langname == 'odin':
+            self.generate_odin_compile_rules(T.cast('OdinCompiler', compiler))
             return
         if langname == 'swift':
             if self.environment.machines.matches_build_machine(compiler.for_machine):

@@ -41,6 +41,7 @@ __all__ = [
     'detect_vala_compiler',
     'detect_rust_compiler',
     'detect_d_compiler',
+    'detect_odin_compiler',
     'detect_swift_compiler',
 ]
 
@@ -84,5 +85,6 @@ from .detect import (
     detect_vala_compiler,
     detect_rust_compiler,
     detect_d_compiler,
+    detect_odin_compiler,
     detect_swift_compiler,
 )

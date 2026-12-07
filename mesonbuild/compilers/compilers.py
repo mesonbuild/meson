@@ -40,7 +40,7 @@ if T.TYPE_CHECKING:
     # See the comment on `lang_suffixes` if modifying this list.
     Language = Literal[
         'c', 'cpp', 'cuda', 'fortran', 'd', 'objc', 'objcpp', 'rust', 'vala',
-        'cs', 'swift', 'java', 'cython', 'nasm', 'masm', 'linearasm'
+        'cs', 'swift', 'java', 'cython', 'nasm', 'masm', 'linearasm', 'odin'
     ]
     CompilerDict: TypeAlias = T.Dict[Language, 'Compiler']
 
@@ -79,6 +79,7 @@ lang_suffixes: T.Mapping[Language, T.Tuple[str, ...]] = {
     'nasm': ('asm', 'nasm',),
     'masm': ('masm',),
     'linearasm': ('sa',),
+    'odin': ('odin',),
 }
 # Some compilers only recognize files with specific suffixes.
 compiler_suffixes: T.Mapping[str, T.Tuple[str, ...]] = {
@@ -99,13 +100,13 @@ clib_langs = ('objcpp', 'cpp', 'objc', 'c', 'nasm', 'fortran')
 # List of languages that can be linked with C code directly by the linker
 # used in build.py:process_compilers() and build.py:get_dynamic_linker()
 # This must be sorted, see sort_clink().
-clink_langs = ('rust', 'd', 'cuda') + clib_langs
+clink_langs = ('rust', 'd', 'cuda', 'odin') + clib_langs
 
 SUFFIX_TO_LANG: T.Mapping[str, Language] = dict(itertools.chain(*(
     [(suffix, lang) for suffix in v] for lang, v in lang_suffixes.items())))
 
 # Languages that should use LDFLAGS arguments when linking.
-LANGUAGES_USING_LDFLAGS = {'objcpp', 'cpp', 'objc', 'c', 'fortran', 'd', 'cuda'}
+LANGUAGES_USING_LDFLAGS = {'objcpp', 'cpp', 'objc', 'c', 'fortran', 'd', 'cuda', 'odin'}
 # Languages that should use CPPFLAGS arguments when linking.
 LANGUAGES_USING_CPPFLAGS = {'c', 'cpp', 'objc', 'objcpp'}
 soregex = re.compile(r'.*\.so(\.[0-9]+)?(\.[0-9]+)?(\.[0-9]+)?$')
@@ -123,6 +124,7 @@ CFLAGS_MAPPING: T.Mapping[Language, str] = {
     'rust': 'RUSTFLAGS',
     'cython': 'CYTHONFLAGS',
     'cs': 'CSFLAGS', # This one might not be standard.
+    'odin': 'ODINFLAGS',
 }
 
 # All these are only for C-linkable languages; see `clink_langs` above.
@@ -170,7 +172,7 @@ def is_java(fname: mesonlib.FileOrString) -> bool:
     return suffix in lang_suffixes['java']
 
 def is_separate_compile(fname: mesonlib.FileOrString) -> bool:
-    return not fname.endswith('.rs')
+    return not fname.endswith(('.rs', '.odin'))
 
 def is_llvm_ir(fname: 'mesonlib.FileOrString') -> bool:
     if isinstance(fname, mesonlib.File):

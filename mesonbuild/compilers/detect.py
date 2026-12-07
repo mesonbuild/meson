@@ -29,6 +29,7 @@ if T.TYPE_CHECKING:
     from .cpp import CPPCompiler
     from .fortran import FortranCompiler
     from .rust import RustCompiler
+    from .odin import OdinCompiler
     from ..linkers.linkers import StaticLinker, DynamicLinker
     from ..environment import Environment
 
@@ -77,6 +78,7 @@ defaults['d'] = ['ldc2', 'ldc', 'gdc', 'dmd']
 defaults['java'] = ['javac']
 defaults['cuda'] = ['nvcc']
 defaults['rust'] = ['rustc']
+defaults['odin'] = ['odin']
 defaults['swift'] = ['swiftc']
 defaults['vala'] = ['valac']
 defaults['cython'] = ['cython', 'cython3'] # Official name is cython, but Debian renamed it to cython3.
@@ -103,6 +105,7 @@ def compiler_from_language(env: 'Environment', lang: str, for_machine: MachineCh
         'vala': detect_vala_compiler,
         'd': detect_d_compiler,
         'rust': detect_rust_compiler,
+        'odin': detect_odin_compiler,
         'fortran': detect_fortran_compiler,
         'swift': detect_swift_compiler,
         'cython': detect_cython_compiler,
@@ -1268,6 +1271,29 @@ def detect_rust_compiler(env: 'Environment', for_machine: MachineChoice) -> Rust
                 linker=linker, full_version=full_version)
 
     _handle_exceptions(popen_exceptions, compilers)
+
+def detect_odin_compiler(env: 'Environment', for_machine: MachineChoice) -> OdinCompiler:
+    from .odin import OdinCompiler
+
+    exelist = env.lookup_binary_entry(for_machine, 'odin')
+    if exelist is None:
+        exelist = defaults['odin']
+
+    try:
+        p, out, err = Popen_safe_logged(exelist + ['version'], msg='Detecting compiler via')
+    except OSError as e:
+        raise EnvironmentException(f'Could not execute Odin compiler: {join_args(exelist)}') from e
+
+    if p.returncode != 0:
+        raise EnvironmentException(
+            f'Odin compiler version check failed: {join_args(exelist + ["version"])}\n{err or out}')
+
+    match = re.search(r'\b(\d{4})-(\d{2})(?:-(\d{2}))?\b', out)
+    if match is None:
+        raise EnvironmentException(f'Could not parse Odin compiler version from: {out.strip()}')
+    version = '.'.join(part for part in match.groups() if part is not None)
+    env.add_lang_args(OdinCompiler.language, OdinCompiler, for_machine)
+    return OdinCompiler(exelist + ['build'], version, for_machine, env, out.splitlines()[0])
 
 def detect_d_compiler(env: 'Environment', for_machine: MachineChoice) -> Compiler:
     from . import c, d

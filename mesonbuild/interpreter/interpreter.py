@@ -67,6 +67,7 @@ from .type_checking import (
     DEFAULT_OPTIONS,
     DEPENDENCIES_KW,
     DEPENDENCY_KWS,
+    ODIN_COLLECTIONS_KW,
     DEPENDS_KW,
     DEPEND_FILES_KW,
     DEPFILE_KW,
@@ -128,6 +129,53 @@ import typing as T
 import textwrap
 import importlib
 import itertools
+
+
+_ODIN_RESERVED_COLLECTIONS = {'_', 'core', 'vendor', 'system'}
+
+
+def _resolve_odin_collections(collections: T.Dict[str, str], source_dir: str, subdir: str) -> T.Dict[str, str]:
+    result: T.Dict[str, str] = {}
+    source_base = os.path.join(source_dir, subdir)
+    for name, path in collections.items():
+        if not isinstance(name, str) or not name.isidentifier():
+            raise InvalidArguments(f'Odin collection name {name!r} must be a valid identifier.')
+        if name in _ODIN_RESERVED_COLLECTIONS:
+            raise InvalidArguments(f'Odin collection name {name!r} is reserved by the compiler.')
+        if not path:
+            raise InvalidArguments(f'Odin collection {name!r} must have a non-empty path.')
+        if not os.path.isabs(path):
+            path = os.path.join(source_base, path)
+        result[name] = os.path.normpath(os.path.abspath(path))
+    return result
+
+
+def _merge_odin_collection_mappings(
+        mappings: T.Iterable[T.Mapping[str, str]], context: str) -> T.Dict[str, str]:
+    result: T.Dict[str, str] = {}
+    for mapping in mappings:
+        for name, path in mapping.items():
+            existing = result.get(name)
+            if existing is not None and os.path.normcase(os.path.normpath(existing)) != \
+                    os.path.normcase(os.path.normpath(path)):
+                raise InvalidArguments(
+                    f'Odin collection {name!r} has conflicting paths {existing!r} and {path!r} in {context}.')
+            result.setdefault(name, path)
+    return result
+
+
+def _dependency_odin_collection_mappings(
+        dependencies_: T.Iterable[Dependency]) -> T.Iterator[T.Dict[str, str]]:
+    pending = list(reversed(list(dependencies_)))
+    seen: T.Set[int] = set()
+    while pending:
+        dep = pending.pop()
+        if id(dep) in seen or not dep.found():
+            continue
+        seen.add(id(dep))
+        if dep.odin_collections:
+            yield dep.odin_collections
+        pending.extend(reversed(dep.ext_deps))
 
 if T.TYPE_CHECKING:
     from typing_extensions import Literal
@@ -707,6 +755,7 @@ class Interpreter(InterpreterBase, HoldableObject):
             LINK_WITH_KW,
             LINK_WHOLE_KW.evolve(since='0.46.0'),
             DEPENDENCY_SOURCES_KW,
+            ODIN_COLLECTIONS_KW,
             KwargInfo('extra_files', ContainerTypeInfo(list, (mesonlib.File, str)), listify=True, default=[], since='1.2.0'),
             VARIABLES_KW.evolve(since='0.54.0', since_values={list: '0.56.0'}),
             KwargInfo('version', (str, NoneType)),
@@ -731,6 +780,11 @@ class Interpreter(InterpreterBase, HoldableObject):
             version = self.project_version
         d_module_versions = kwargs['d_module_versions']
         d_import_dirs = self.extract_incdirs(kwargs['d_import_dirs'], True)
+        declared_odin_collections = _resolve_odin_collections(
+            kwargs['odin_collections'], self.environment.source_dir, self.subdir)
+        odin_collections = _merge_odin_collection_mappings(
+            [declared_odin_collections, *_dependency_odin_collection_mappings(deps)],
+            'declare_dependency()')
         srcdir = self.environment.source_dir
         subproject_dir = os.path.abspath(os.path.join(srcdir, self.subproject_dir))
         project_root = os.path.abspath(os.path.join(srcdir, self.root_subdir))
@@ -747,7 +801,7 @@ class Interpreter(InterpreterBase, HoldableObject):
         dep = dependencies.InternalDependency(version, incs, embed_directories, compile_args,
                                               link_args, libs, libs_whole, sources, extra_files,
                                               deps, variables, d_module_versions, d_import_dirs,
-                                              objects)
+                                              objects, odin_collections=odin_collections)
         return dep
 
     @TypedArgs('assert', pos_types=[BOOL_PARG], opt_types=[STR_OARG.evolve(optional_since='0.53.0')])
@@ -3844,6 +3898,8 @@ class Interpreter(InterpreterBase, HoldableObject):
         # this is not accessable from the DSL, so we need to initialize it
         # ourselves
         final['depend_files'] = []
+        final['odin_collections'] = _resolve_odin_collections(
+            kwargs['odin_collections'], self.environment.source_dir, self.subdir)
 
         # Check for non-existant PCH files
         missing: T.List[str] = []
@@ -4199,6 +4255,17 @@ class Interpreter(InterpreterBase, HoldableObject):
                 node, T.cast('kwtypes.Jar', kwargs))
             target = build.Jar(name, self.subdir, orig_for_machine, srcs, struct, objs,
                                self.environment, self.compilers[for_machine], self.current_build_project(), nkwargs)
+
+        if isinstance(target, build.BuildTarget):
+            explicit_odin_collections = target.odin_collections
+            if target.uses_odin():
+                target.odin_collections = _merge_odin_collection_mappings(
+                    [explicit_odin_collections,
+                     *_dependency_odin_collection_mappings(kwargs['dependencies'])],
+                    f'target {name!r}')
+            elif explicit_odin_collections:
+                raise InvalidArguments(
+                    f'`odin_collections` can only be used with targets that compile Odin sources, but {name!r} does not.')
 
         if objs and target.uses_rust():
             FeatureNew.single_use('objects in Rust targets', '1.8.0', self.subproject)

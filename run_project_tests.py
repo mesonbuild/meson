@@ -89,7 +89,7 @@ if T.TYPE_CHECKING:
 
 ALL_TESTS = ['cmake', 'common', 'native', 'warning-meson', 'failing-meson', 'failing-build', 'failing-test',
              'keyval', 'platform-osx', 'platform-windows', 'platform-linux', 'platform-android',
-             'java', 'C#', 'vala', 'cython', 'rust', 'd', 'objective c', 'objective c++',
+             'java', 'C#', 'vala', 'cython', 'rust', 'odin', 'd', 'objective c', 'objective c++',
              'fortran', 'swift', 'cuda', 'python3', 'python', 'fpga', 'frameworks', 'nasm', 'wasm', 'wayland',
              'format', 'snippets',
              ]
@@ -1073,6 +1073,7 @@ def detect_tests_to_run(only: T.Dict[str, T.List[str]], use_tmp: bool) -> T.List
         TestCategory('vala', 'vala', backend is not Backend.ninja or all_compilers.host['vala'] is None),
         TestCategory('cython', 'cython', backend is not Backend.ninja or all_compilers.host['cython'] is None),
         TestCategory('rust', 'rust', backend is not Backend.ninja or all_compilers.host['rust'] is None),
+        TestCategory('odin', 'odin', backend is not Backend.ninja or all_compilers.host['odin'] is None),
         TestCategory('d', 'd', backend is not Backend.ninja or all_compilers.host['d'] is None),
         TestCategory('objective c', 'objc', backend not in (Backend.ninja, Backend.xcode) or all_compilers.host['objc'] is None),
         TestCategory('objective c++', 'objcpp', backend not in (Backend.ninja, Backend.xcode) or all_compilers.host['objcpp'] is None),

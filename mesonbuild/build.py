@@ -152,6 +152,7 @@ if T.TYPE_CHECKING:
         d_unittest: bool
         dependencies: T.List[dependencies.Dependency]
         depend_files: T.List[File]
+        odin_collections: T.Dict[str, str]
         embed_directories: list[IncludeDirs]
         extra_files: T.List[File]
         gnu_symbol_visibility: Literal['default', 'internal', 'hidden', 'protected', 'inlineshidden', '']
@@ -1026,6 +1027,7 @@ class Target(HoldableObject, AnyTargetProto, metaclass=SimpleABC):
 
 class BuildTarget(Target, BuildTargetProto):
     rust_crate_type: RustCrateType
+    odin_collections: T.Dict[str, str]
 
     # This set contains all the languages a linker can link natively
     # without extra flags. For instance, nvcc (cuda) can link C++
@@ -1070,6 +1072,7 @@ class BuildTarget(Target, BuildTargetProto):
         self.link_targets: T.List[LinkableTargetProto] = []
         self.link_whole_targets: T.List[StaticTargetProto] = []
         self.depend_files = kwargs.get('depend_files', [])
+        self.odin_collections = kwargs.get('odin_collections', {}).copy()
         self.link_depends = list(kwargs.get('link_depends', []))
         self.added_deps: T.Set[dependencies.Dependency] = set()
         self.name_prefix_set = False
@@ -1929,6 +1932,9 @@ class BuildTarget(Target, BuildTargetProto):
 
     def uses_rust(self) -> bool:
         return 'rust' in self.compilers
+
+    def uses_odin(self) -> bool:
+        return 'odin' in self.compilers
 
     def uses_rust_abi(self) -> bool:
         return self.uses_rust() and self.rust_crate_type in {'dylib', 'rlib', 'proc-macro'}
@@ -3160,6 +3166,9 @@ class CustomTargetBase(StaticTargetProto, metaclass=SimpleABC):
         return None
 
     def uses_rust(self) -> bool:
+        return False
+
+    def uses_odin(self) -> bool:
         return False
 
     def uses_rust_abi(self) -> bool:

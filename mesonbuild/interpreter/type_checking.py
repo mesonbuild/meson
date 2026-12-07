@@ -500,6 +500,13 @@ DEPENDENCY_SOURCES_KW: KwargInfo[T.List[str | TargetSources]] = KwargInfo(
     default=[],
 )
 
+ODIN_COLLECTIONS_KW: KwargInfo[T.Dict[str, str]] = KwargInfo(
+    'odin_collections',
+    ContainerTypeInfo(dict, str),
+    default={},
+    since='1.13.0',
+)
+
 SOURCES_VARARGS = (str, File, CustomTarget, CustomTargetIndex, GeneratedList, StructuredSources, ExtractedObjects, BuildTarget)
 
 BT_SOURCES_KW: KwargInfo[SourcesVarargsType] = KwargInfo(
@@ -799,6 +806,7 @@ _BUILD_TARGET_KWS: T.List[KwargInfo] = [
     INCLUDE_DIRECTORIES.evolve(name='d_import_dirs'),
     EMBED_DIRECTORIES,
     LINK_ARGS_KW,
+    ODIN_COLLECTIONS_KW,
     LINK_WHOLE_KW.evolve(
         since='0.40.0',
         as_default=[('', ('1.11.0', "Replace an empty string with an empty array: `link_whole : ''` -> `link_whole : []`"))],

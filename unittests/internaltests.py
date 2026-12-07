@@ -11,6 +11,7 @@ import json
 import operator
 import os
 import pickle
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -28,6 +29,7 @@ import mesonbuild.environment
 import mesonbuild.modules.cuda
 import mesonbuild.modules.gnome
 import mesonbuild.scripts.depfixer
+import mesonbuild.scripts.odin
 import mesonbuild.scripts.env2mfile
 import mesonbuild.scripts.symbolextractor
 from mesonbuild import coredata
@@ -39,7 +41,9 @@ from mesonbuild.compilers.objcpp import ClangObjCPPCompiler, GnuObjCPPCompiler
 from mesonbuild.compilers.d import DmdDCompiler, LLVMDCompiler
 from mesonbuild.compilers.cuda import CudaCompiler
 from mesonbuild.compilers.detect import detect_c_compiler
+from mesonbuild.compilers.odin import OdinCompiler
 from mesonbuild.compilers.mixins.visualstudio import MSVCCompiler, ClangClCompiler
+import mesonbuild.interpreter.interpreter as interpreter_module
 from mesonbuild.linkers import linkers
 from mesonbuild.interpreterbase import (
     ObjectHolder, DefaultObject, InvalidArguments, TypedArgs, ContainerTypeInfo,
@@ -65,6 +69,117 @@ from run_tests import get_fake_env, get_fake_options
 from .helpers import IS_CI, chdir, skipIfNoPkgconfig
 
 class InternalTests(unittest.TestCase):
+
+    def test_odin_collection_mapping_validation(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            source_dir = Path(tmpdir) / 'source'
+            source_dir.mkdir()
+            mappings = interpreter_module._resolve_odin_collections(
+                {'local': 'packages/local', 'build': str(source_dir / 'build')},
+                str(source_dir), 'subdir')
+            self.assertEqual(
+                mappings['local'],
+                os.path.normpath(str(source_dir / 'subdir' / 'packages' / 'local')))
+            self.assertEqual(mappings['build'], os.path.normpath(str(source_dir / 'build')))
+
+            merged = interpreter_module._merge_odin_collection_mappings(
+                [mappings, {'local': str(source_dir / 'subdir' / 'packages' / '.' / 'local')}],
+                'test')
+            self.assertEqual(merged, mappings)
+            with self.assertRaisesRegex(InvalidArguments, 'conflicting paths'):
+                interpreter_module._merge_odin_collection_mappings(
+                    [mappings, {'local': str(source_dir / 'other')}], 'test')
+
+            dep = mesonbuild.dependencies.base.InternalDependency(
+                '1.0', odin_collections=mappings)
+            partial = dep.get_partial_dependency()
+            transitive = mesonbuild.dependencies.base.InternalDependency(
+                '1.0', ext_deps=[partial])
+            self.assertEqual(partial.odin_collections, mappings)
+            self.assertEqual(
+                interpreter_module._merge_odin_collection_mappings(
+                    interpreter_module._dependency_odin_collection_mappings([transitive]), 'test'),
+                mappings)
+
+        for name in ('_', 'system', 'core', 'vendor', 'not-valid'):
+            with self.subTest(name=name), self.assertRaises(InvalidArguments):
+                interpreter_module._resolve_odin_collections({'%s' % name: 'path'}, '.', '')
+
+    def test_odin_collection_compiler_arguments(self):
+        self.assertEqual(
+            OdinCompiler.get_collection_args({'z': 'z-path', 'a': 'a-path'}, []),
+            ['-collection:a=a-path', '-collection:z=z-path'])
+        with self.assertRaisesRegex(EnvironmentException, 'raw -collection'):
+            OdinCompiler.get_collection_args(
+                {'local': 'local-path'}, ['-collection:local=other-path'])
+
+    @unittest.skipUnless(shutil.which('odin') and shutil.which('ninja'), 'requires Odin and Ninja')
+    def test_odin_collection_dependency_tracking(self):
+        repository = Path(__file__).resolve().parents[1]
+        fixture = repository / 'test cases' / 'odin' / '1 package imports'
+        with tempfile.TemporaryDirectory() as tmpdir:
+            source = Path(tmpdir) / 'source $ #'
+            build = Path(tmpdir) / 'build $ #'
+            shutil.copytree(fixture, source)
+            meson = python_command + [str(repository / 'meson.py')]
+
+            def run_meson(*args: str) -> str:
+                result = subprocess.run(
+                    meson + list(args), cwd=repository, stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT, text=True, check=False)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                return result.stdout
+
+            run_meson('setup', str(build), str(source), '--backend=ninja')
+            first_build = run_meson('compile', '-C', str(build))
+            self.assertIn('Compiling Odin target', first_build)
+            no_op_build = run_meson('compile', '-C', str(build))
+            self.assertNotIn('Compiling Odin target', no_op_build)
+
+            new_source = source / 'packages' / 'local' / 'localmath' / 'new_file.odin'
+            new_source.write_text('package localmath\nnew_value :: 1\n', encoding='utf-8')
+            package_change_build = run_meson('compile', '-C', str(build))
+            self.assertIn('Compiling Odin target', package_change_build)
+
+    def test_odin_dependency_file_escaping(self):
+        depfile = (
+            'C:/build dir/out $ #.exe: C:/source\\ dir/a\\ b\\#$$.odin \\\n'
+            '  C:/source\\ dir/other.odin\n'
+        )
+        self.assertEqual(
+            mesonbuild.scripts.odin._make_unescape_dependencies(depfile),
+            ['C:/source dir/a b#$.odin', 'C:/source dir/other.odin'])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            package = Path(tmpdir) / 'source $ #'
+            package.mkdir()
+            collection = Path(tmpdir) / 'collection'
+            collection.mkdir()
+            source = package / 'main.odin'
+            source.touch()
+            depfile_path = Path(tmpdir) / 'target.d'
+            output = 'target $ #.exe'
+            depfile_path.write_text(
+                f'{mesonbuild.scripts.odin._make_escape(output)}: '
+                f'{mesonbuild.scripts.odin._make_escape(str(source))}\n',
+                encoding='utf-8')
+            mesonbuild.scripts.odin._add_package_directories(
+                str(depfile_path), output, [str(collection)])
+            dependencies = mesonbuild.scripts.odin._make_unescape_dependencies(
+                depfile_path.read_text(encoding='utf-8'))
+            self.assertIn(source.as_posix(), dependencies)
+            self.assertIn(package.as_posix(), dependencies)
+            self.assertIn(collection.as_posix(), dependencies)
+
+    def test_odin_missing_output_is_an_error(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            depfile = Path(tmpdir) / 'target.d'
+            depfile.write_text('target: source.odin\n', encoding='utf-8')
+            with mock.patch.object(mesonbuild.scripts.odin.subprocess, 'run', return_value=mock.Mock(returncode=0)):
+                with self.assertRaisesRegex(MesonException, 'did not produce the requested output'):
+                    mesonbuild.scripts.odin.run(
+                        [str(depfile), str(Path(tmpdir) / 'missing.exe'), '--', 'odin'])
+            self.assertFalse(depfile.exists())
 
     def test_cached_compiler_environment(self):
         with tempfile.TemporaryDirectory() as tmpdir:

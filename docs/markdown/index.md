@@ -17,7 +17,7 @@ code.
 ## Features
 
 *   multiplatform support for Linux, macOS, Windows, GCC, Clang, Visual Studio and others
-*   supported languages include C, C++, C#, D, Fortran, Java, Rust
+*   supported languages include C, C++, C#, D, Fortran, Java, Odin, Rust
 *   build definitions in a very readable and user friendly non-Turing complete DSL
 *   cross compilation for many operating systems as well as bare metal
 *   optimized for extremely fast full and incremental builds without sacrificing correctness
@@ -41,6 +41,7 @@ read [this beginner guide](SimpleStart.md) to get started.
 - [Usage manual](Manual.md)
 - [API reference manual](Reference-manual.md)
 - [Modules documentation](Modules.md)
+- [Odin](Odin.md)
 - [Frequently Asked Questions](FAQ.md)
 - [Release Notes](Release-notes.md)
 
