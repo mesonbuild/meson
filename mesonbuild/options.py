@@ -1404,7 +1404,13 @@ class OptionStore:
                 # Same type and same choice, nothing to do
                 continue
 
-            self.options[key] = value
+            was_yielding = oldval.yielding
+            self.remove(key)
+            self.add_project_option(key, value)
+            if was_yielding and value.yielding:
+                # The old option had no value of its own, keep following the parent
+                continue
+
             # Use the new value, but attempt to keep the old options (possibly
             # through deprecation).
             try:
