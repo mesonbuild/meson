@@ -582,6 +582,19 @@ class OptionTests(unittest.TestCase):
         optstore.update_project_options({other: new_other}, '')
         self.assertEqual(optstore.get_value_for(other), 'old')
 
+    def test_project_options_type_change_unset(self):
+        """An option that was never set takes the new default when its type changes,
+           even if the old default is still a valid value."""
+        optstore = OptionStore(False)
+        optstore.initialize_from_top_level_project_call({}, {}, {})
+        key = OptionKey('other', subproject='')
+
+        optstore.add_project_option(key, UserStringOption('other', 'Another option', 'old'))
+
+        new_option = UserComboOption('other', 'Another option', 'new', choices=['old', 'new'])
+        optstore.update_project_options({key: new_option}, '')
+        self.assertEqual(optstore.get_value_for(key), 'new')
+
     def test_project_options_unchanged(self):
         """The value of an option is kept if its definition is the same."""
         optstore = OptionStore(False)
