@@ -607,6 +607,32 @@ class OptionTests(unittest.TestCase):
                 with self.assertRaisesRegex(MesonException, 'Unknown option: "removed"'):
                     optstore.set_from_configure_command({OptionKey('removed'): value})
 
+    def test_project_options_changed_yielding(self):
+        """A yielding option keeps following its parent when its choices change,
+           unless it was set explicitly."""
+        optstore = OptionStore(False)
+        optstore.initialize_from_top_level_project_call({}, {}, {})
+        top = OptionKey('choice', subproject='')
+        sub = OptionKey('choice', subproject='sub')
+
+        optstore.add_project_option(top, UserComboOption('choice', 'An option', 'x',
+                                                         choices=['x', 'y', 'z'], yielding=True))
+        optstore.set_option(top, 'y')
+        optstore.add_project_option(sub, UserComboOption('choice', 'An option', 'x',
+                                                         choices=['x', 'y', 'z'], yielding=True))
+        self.assertEqual(optstore.get_value_for(sub), 'y')
+
+        new_sub = UserComboOption('choice', 'An option', 'x',
+                                  choices=['x', 'y', 'z', 'w'], yielding=True)
+        optstore.update_project_options({sub: new_sub}, 'sub')
+        self.assertEqual(optstore.get_value_for(sub), 'y')
+
+        optstore.set_option(sub, 'z')
+        new_sub = UserComboOption('choice', 'An option', 'x',
+                                  choices=['x', 'y', 'z', 'w', 'v'], yielding=True)
+        optstore.update_project_options({sub: new_sub}, 'sub')
+        self.assertEqual(optstore.get_value_for(sub), 'z')
+
     def test_pending_augment_validation(self):
         name = 'b_lto'
         subproject = 'mysubproject'
