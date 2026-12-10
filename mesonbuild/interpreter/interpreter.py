@@ -1416,7 +1416,8 @@ class Interpreter(InterpreterBase, HoldableObject):
                 mlog.log('Compiler for language', mlog.bold(lang), 'skipped: feature', mlog.bold(feature), 'disabled')
             return False
         if for_machine is not None:
-            return self.add_languages(langs, required, for_machine)
+            for_machine = self.build.machine_map[for_machine]
+            return self.add_languages_for(langs, required, for_machine)
         else:
             # absent 'native' means 'both' for backwards compatibility
             tv = FeatureNew.get_target_version(self.subproject)
@@ -1599,7 +1600,14 @@ class Interpreter(InterpreterBase, HoldableObject):
         return ExpectErrorObject(args[0], kwargs['how'], self.subproject)
 
     def add_languages(self, args: T.List[Language], required: bool, for_machine: MachineChoice) -> bool:
-        for_machine = self.build.machine_map[for_machine]
+        # When cross compiling, build-machine subprojects should never look
+        # at the HOST machine.  However it is not possible to just use the
+        # machine map because update_build_machine() expects the build
+        # machine compilers to exist *even when not cross compiling*
+        # (i.e. when MachineChoice.BUILD is usually redirected to HOST).
+        for_machine = MachineChoice.BUILD \
+            if self.current_build_project().for_machine is MachineChoice.BUILD \
+            else for_machine
         return self.add_languages_for(args, required, for_machine)
 
     def should_skip_sanity_check(self, for_machine: MachineChoice) -> bool:
