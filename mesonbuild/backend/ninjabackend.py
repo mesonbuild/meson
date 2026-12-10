@@ -16,13 +16,16 @@ import json
 import os
 import pickle
 import re
+import shlex
 import subprocess
+import sys
 import typing as T
 
 from . import backends
 from .backends import CleanTrees
 from .rspfile import RSPFileSyntax, rsp_file_flag, rsp_quote_func
 from .. import modules
+from .. import mesondata
 from .. import mesonlib
 from .. import build
 from .. import mlog
@@ -86,7 +89,7 @@ rsp_threshold = mesonlib.get_rsp_threshold()
 # variables (or variables we use them in) is interpreted directly by ninja
 # (e.g. the value of the depfile variable is a pathname that ninja will read
 # from, etc.), so it must not be shell quoted.
-raw_names = {'DEPFILE_UNQUOTED', 'DESC', 'pool', 'description', 'targetdep', 'dyndep'}
+raw_names = {'DEPFILE_UNQUOTED', 'DESC', 'pool', 'description', 'targetdep', 'dyndep', 'ENV'}
 
 NINJA_QUOTE_BUILD_PAT = re.compile(r"[$ :\n]")
 NINJA_QUOTE_VAR_PAT = re.compile(r"[$ \n]")
@@ -2306,6 +2309,11 @@ class NinjaBackend(backends.Backend):
             element.add_dep(deps)
         element.add_item('ARGS', args)
         element.add_item('targetdep', depfile)
+        if target.envvars:
+            dep, wrapper = self._ensure_env_wrapper()
+            if dep:
+                element.add_dep(dep)
+            element.add_item('ENV', self._quote_env_tokens(wrapper, target.envvars))
         self.add_build(element)
         self.create_target_source_introspection(target, rustc, args, [main_rust_file], [])
 
@@ -2321,6 +2329,25 @@ class NinjaBackend(backends.Backend):
             _, _, deps_args = self.get_rust_compiler_deps_and_args(target.doctests.target, rustdoc, obj_list)
             args += deps_args
             target.doctests.cmd_args = args.to_native() + [main_rust_file] + target.doctests.cmd_args
+
+    @lru_cache(maxsize=None)
+    def _ensure_env_wrapper(self) -> T.Tuple[str | None, T.List[str] | None]:
+        if not self.environment.machines.build.is_windows():
+            return None, None
+        rustc = self.environment.coredata.compilers[self.environment.machine_map.build].get('rust')
+        if rustc and mesonlib.version_compare(rustc.version, '>=1.34'):
+            compiler_name = self.compiler_to_rule_name(rustc)
+            src = str(mesondata.DataFile('scripts/meson_env.rs').write_to_private(self.environment))
+            out = 'meson-private/env.exe'
+            element = NinjaBuildElement(self.all_outputs, out, compiler_name, src)
+            element.add_item('ARGS', ['--edition=2018', '-O', '-o', out])
+            element.add_item('targetdep', out + '.d')
+            self.add_build(element)
+            return out, [out]
+        import importlib
+        with open(os.path.join(self.environment.get_scratch_dir(), 'env.py'), 'w', encoding='utf-8') as f:
+            f.write(importlib.resources.read_text('mesonbuild.scripts', 'meson_env.py'))
+        return None, [sys.executable, 'meson-private/env.py']
 
     @staticmethod
     def get_rule_suffix(for_machine: MachineChoice) -> str:
@@ -2627,14 +2654,24 @@ class NinjaBackend(backends.Backend):
                                 depfile=depfile,
                                 restat=True))
 
+    @staticmethod
+    def _quote_env_tokens(wrapper: T.List[str] | None, env: T.Dict[str, str]) -> T.List[str]:
+        """Build the tokens that expand into the $ENV ninja variable."""
+        if mesonlib.is_windows():
+            assert wrapper
+            tokens = [mesonlib.quote_arg(w) for w in wrapper]
+            tokens += [mesonlib.quote_arg(f'{k}={v}') for k, v in env.items()]
+            tokens += ['--']
+            return tokens
+        return [f'{k}={shlex.quote(v)}' for k, v in env.items()]
+
     def generate_rust_compile_rules(self, compiler: RustCompiler) -> None:
         rule = self.compiler_to_rule_name(compiler)
-        command = compiler.get_exelist() + ['$ARGS', '$in']
+        command = [NinjaCommandArg('$ENV', Quoting.none), *compiler.get_exelist(), '$ARGS', '$in']
         description = 'Compiling Rust source $in'
         depfile = '$targetdep'
         depstyle = 'gcc'
-        self.add_rule(NinjaRule(rule, command, [], description, deps=depstyle,
-                                depfile=depfile))
+        self.add_rule(NinjaRule(rule, command, [], description, deps=depstyle, depfile=depfile))
 
     def generate_swift_compile_rules(self, compiler: SwiftCompiler) -> None:
         rule = self.compiler_to_rule_name(compiler)
