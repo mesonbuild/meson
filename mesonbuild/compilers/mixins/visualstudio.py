@@ -21,6 +21,7 @@ from mesonbuild.linkers.linkers import ClangClDynamicLinker, MSVCDynamicLinker
 
 if T.TYPE_CHECKING:
     from ...build import BuildTarget
+    from ...envconfig import MachineInfo
     from .clike import CLikeCompiler as Compiler
 else:
     # This is a bit clever, for mypy we pretend that these mixins descend from
@@ -218,7 +219,8 @@ class VisualStudioLikeCompiler(Compiler, metaclass=mesonlib.SimpleABC):
         return f'/I{path}'
 
     @classmethod
-    def unix_args_to_native(cls, args: T.List[str]) -> T.List[str]:
+    def _unix_args_to_native(cls, args: T.List[str], info: T.Optional[MachineInfo]) -> T.List[str]:
+        # info is unused, VisualStudioLinker calls this without one.
         result: T.List[str] = []
         prev = None
         for i in args:

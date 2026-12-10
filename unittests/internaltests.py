@@ -591,35 +591,35 @@ InstalledDir: /usr/bin'''), '14.0.0-1ubuntu1.1')
 
     def test_msvc_unix_args_to_native(self):
         # joined
-        self.assertEqual(MSVCCompiler.unix_args_to_native(['-isystemfoo']), ['/Ifoo'])
-        self.assertEqual(MSVCCompiler.unix_args_to_native(['-idirafterfoo']), ['/Ifoo'])
-        self.assertEqual(MSVCCompiler.unix_args_to_native(['-iquotefoo']), ['/Ifoo'])
+        self.assertEqual(MSVCCompiler._unix_args_to_native(['-isystemfoo'], None), ['/Ifoo'])
+        self.assertEqual(MSVCCompiler._unix_args_to_native(['-idirafterfoo'], None), ['/Ifoo'])
+        self.assertEqual(MSVCCompiler._unix_args_to_native(['-iquotefoo'], None), ['/Ifoo'])
 
         # with = separator
-        self.assertEqual(MSVCCompiler.unix_args_to_native(['-isystem=foo']), ['/Ifoo'])
-        self.assertEqual(MSVCCompiler.unix_args_to_native(['-idirafter=foo']), ['/Ifoo'])
-        self.assertEqual(MSVCCompiler.unix_args_to_native(['-iquote=foo']), ['/Ifoo'])
+        self.assertEqual(MSVCCompiler._unix_args_to_native(['-isystem=foo'], None), ['/Ifoo'])
+        self.assertEqual(MSVCCompiler._unix_args_to_native(['-idirafter=foo'], None), ['/Ifoo'])
+        self.assertEqual(MSVCCompiler._unix_args_to_native(['-iquote=foo'], None), ['/Ifoo'])
 
         # as separate argument
-        self.assertEqual(MSVCCompiler.unix_args_to_native(['-isystem', 'foo']), ['/Ifoo'])
-        self.assertEqual(MSVCCompiler.unix_args_to_native(['-idirafter', 'foo']), ['/Ifoo'])
-        self.assertEqual(MSVCCompiler.unix_args_to_native(['-iquote', 'foo']), ['/Ifoo'])
+        self.assertEqual(MSVCCompiler._unix_args_to_native(['-isystem', 'foo'], None), ['/Ifoo'])
+        self.assertEqual(MSVCCompiler._unix_args_to_native(['-idirafter', 'foo'], None), ['/Ifoo'])
+        self.assertEqual(MSVCCompiler._unix_args_to_native(['-iquote', 'foo'], None), ['/Ifoo'])
 
     def test_clangcl_unix_args_to_native(self):
         # joined
-        self.assertEqual(ClangClCompiler.unix_args_to_native(['-isystemfoo']), ['/clang:-isystemfoo'])
-        self.assertEqual(ClangClCompiler.unix_args_to_native(['-idirafterfoo']), ['/clang:-idirafterfoo'])
-        self.assertEqual(ClangClCompiler.unix_args_to_native(['-iquotefoo']), ['/clang:-iquotefoo'])
+        self.assertEqual(ClangClCompiler._unix_args_to_native(['-isystemfoo'], None), ['/clang:-isystemfoo'])
+        self.assertEqual(ClangClCompiler._unix_args_to_native(['-idirafterfoo'], None), ['/clang:-idirafterfoo'])
+        self.assertEqual(ClangClCompiler._unix_args_to_native(['-iquotefoo'], None), ['/clang:-iquotefoo'])
 
         # with = separator
-        self.assertEqual(ClangClCompiler.unix_args_to_native(['-isystem=foo']), ['/clang:-isystemfoo'])
-        self.assertEqual(ClangClCompiler.unix_args_to_native(['-idirafter=foo']), ['/clang:-idirafterfoo'])
-        self.assertEqual(ClangClCompiler.unix_args_to_native(['-iquote=foo']), ['/clang:-iquotefoo'])
+        self.assertEqual(ClangClCompiler._unix_args_to_native(['-isystem=foo'], None), ['/clang:-isystemfoo'])
+        self.assertEqual(ClangClCompiler._unix_args_to_native(['-idirafter=foo'], None), ['/clang:-idirafterfoo'])
+        self.assertEqual(ClangClCompiler._unix_args_to_native(['-iquote=foo'], None), ['/clang:-iquotefoo'])
 
         # as separate argument
-        self.assertEqual(ClangClCompiler.unix_args_to_native(['-isystem', 'foo']), ['/clang:-isystemfoo'])
-        self.assertEqual(ClangClCompiler.unix_args_to_native(['-idirafter', 'foo']), ['/clang:-idirafterfoo'])
-        self.assertEqual(ClangClCompiler.unix_args_to_native(['-iquote', 'foo']), ['/clang:-iquotefoo'])
+        self.assertEqual(ClangClCompiler._unix_args_to_native(['-isystem', 'foo'], None), ['/clang:-isystemfoo'])
+        self.assertEqual(ClangClCompiler._unix_args_to_native(['-idirafter', 'foo'], None), ['/clang:-idirafterfoo'])
+        self.assertEqual(ClangClCompiler._unix_args_to_native(['-iquote', 'foo'], None), ['/clang:-iquotefoo'])
 
     def test_d_unix_args_to_native(self):
         env = get_fake_env()
