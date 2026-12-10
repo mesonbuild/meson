@@ -15,7 +15,7 @@ import os
 import typing as T
 
 from ... import mesonlib
-from ..compilers import CompileCheckMode
+from ..compilers import CompileCheckMode, PrefixArgumentLinkerOptionStyle
 from .gnu import GnuLikeCompiler
 from .visualstudio import VisualStudioLikeCompiler
 from ...options import OptionKey
@@ -162,3 +162,26 @@ class IntelVisualStudioLikeCompiler(VisualStudioLikeCompiler):
 
     def get_pch_base_name(self, header: str) -> str:
         return os.path.basename(header)
+
+
+class IntelLLVMVisualStudioLikeCompiler(VisualStudioLikeCompiler):
+
+    """Abstractions for icx, the Intel oneAPI DPC++ compiler on Windows.
+
+    Like clang-cl, icx can run the link step itself, which -fsycl needs.
+    """
+
+    LINKER_OPTION_STYLE = PrefixArgumentLinkerOptionStyle('-Xlinker')
+
+    @classmethod
+    def use_linker_args(cls, linker: str, version: str) -> T.List[str]:
+        # Like clang-cl, icx can use lld-link instead of link.exe
+        if linker == 'lld-link':
+            return ['-fuse-ld=lld-link']
+        return []
+
+    def linker_to_compiler_args(self, args: T.List[str]) -> T.List[str]:
+        if self._linker_driven_by_compiler():
+            return super().linker_to_compiler_args(args)
+        # Compiler checks link via "icx ... /link"; select the same linker
+        return self.use_linker_args(self.linker.id, '') + super().linker_to_compiler_args(args)

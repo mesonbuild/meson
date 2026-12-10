@@ -32,7 +32,7 @@ import mesonbuild.scripts.env2mfile
 import mesonbuild.scripts.symbolextractor
 from mesonbuild import coredata
 from mesonbuild.compilers import Compiler
-from mesonbuild.compilers.c import ClangCCompiler, GnuCCompiler, QccCCompiler, VisualStudioCCompiler
+from mesonbuild.compilers.c import ClangCCompiler, ClangClCCompiler, GnuCCompiler, IntelLLVMClCCompiler, QccCCompiler, VisualStudioCCompiler
 from mesonbuild.compilers.compilers import CompileCheckMode, ManyInOneLinkerOptionStyle
 from mesonbuild.compilers.cpp import ClangCPPCompiler, GnuCPPCompiler, VisualStudioCPPCompiler, QccCPPCompiler
 from mesonbuild.compilers.objcpp import ClangObjCPPCompiler, GnuObjCPPCompiler
@@ -40,7 +40,7 @@ from mesonbuild.compilers.d import DmdDCompiler, LLVMDCompiler
 from mesonbuild.compilers.cuda import CudaCompiler
 from mesonbuild.compilers.detect import detect_c_compiler
 from mesonbuild.compilers.mixins.visualstudio import MSVCCompiler, ClangClCompiler
-from mesonbuild.linkers import linkers
+from mesonbuild.linkers import guess_win_linker, linkers
 from mesonbuild.interpreterbase import (
     ObjectHolder, DefaultObject, InvalidArguments, TypedArgs, ContainerTypeInfo,
     KwargInfo, PosArgInfo, VarArgInfo,
@@ -644,6 +644,68 @@ InstalledDir: /usr/bin'''), '14.0.0-1ubuntu1.1')
         env.add_lang_args('c', VisualStudioCCompiler, MachineChoice.HOST)
         linker = linkers.MSVCDynamicLinker(env, MachineChoice.HOST, [])
         return VisualStudioCCompiler([], [], '20.00', MachineChoice.HOST, env, 'x64', linker=linker)
+
+    def _fake_msvc_driver_cc(self, cls, ldflags='-fsycl', linker_cls=linkers.MSVCDynamicLinker):
+        '''An MSVC-style compiler (icx, clang-cl) that runs the link step itself.'''
+        with mock.patch.dict(os.environ, {'CFLAGS': '', 'LDFLAGS': ldflags}):
+            env = get_fake_env()
+        env.add_lang_args('c', cls, MachineChoice.HOST)
+        linker = linker_cls(env, MachineChoice.HOST, [], exelist=['drv'],
+                            prefix=cls.LINKER_OPTION_STYLE, direct=False,
+                            machine='x64')
+        return cls(['drv'], '1.0', MachineChoice.HOST, env, 'x64', linker=linker)
+
+    def test_msvc_style_driver_link_args(self):
+        for cls in (ClangClCCompiler, IntelLLVMClCCompiler):
+            with self.subTest(compiler=cls.__name__):
+                cc = self._fake_msvc_driver_cc(cls, ldflags='-fsycl -L/foo')
+                # -o, as a forwarded /OUT: would also apply to SYCL partial links
+                self.assertEqual(cc.get_linker_output_args('foo.exe'), ['-o', 'foo.exe'])
+                # Linker arguments are forwarded with -Xlinker, not after /link
+                self.assertEqual(cc.linker_to_compiler_args([]), [])
+                self.assertEqual(
+                    cc.linker_to_compiler_args(['-Xlinker', '/DEBUG', '-Wl,/OPT:REF,/DLL', '/link']),
+                    ['-Xlinker', '/DEBUG', '-Xlinker', '/OPT:REF', '-Xlinker', '/DLL'])
+                # -L becomes a forwarded /LIBPATH:, and is not wrapped twice
+                self.assertEqual(
+                    cc.unix_args_to_native(['-L/foo', '-lbar', '-Xlinker', '/LIBPATH:/baz']),
+                    ['-Xlinker', '/LIBPATH:/foo', 'bar.lib', '-Xlinker', '/LIBPATH:/baz'])
+                # The driver picks runtime libraries from the CRT flag
+                self.assertEqual(cc.get_crt_link_args('md'), ['/MD'])
+                # -WX is forwarded too, otherwise the driver reads it as its own /WX
+                self.assertEqual(cc.get_linker_fatal_warnings(), ['-Xlinker', '-WX'])
+                # c_link_args are driver arguments (e.g. -fsycl) and no /link is added
+                _, largs = cc._sanity_check_compile_args('t.c', 't.exe')
+                self.assertNotIn('/link', largs)
+                self.assertIn('-fsycl', largs)
+                # ... and -L from LDFLAGS is converted, the driver rejects it
+                self.assertNotIn('-L/foo', largs)
+                self.assertIn('/LIBPATH:/foo', largs)
+                self.assertEqual(largs[largs.index('/LIBPATH:/foo') - 1], '-Xlinker')
+
+    def test_clangcl_driver_lto_link_args(self):
+        '''LTO linker arguments are forwarded when clang-cl links (b_lto is clang-cl only).'''
+        cc = self._fake_msvc_driver_cc(ClangClCCompiler, linker_cls=linkers.ClangClDynamicLinker)
+        self.assertEqual(cc.get_lto_link_args(threads=4), ['-Xlinker', '/threads:4'])
+        # /threads:N is lld-link only, and clang-cl links with link.exe by default
+        cc = self._fake_msvc_driver_cc(ClangClCCompiler)
+        self.assertEqual(cc.get_lto_link_args(threads=4), [])
+
+    def test_msvc_style_driver_linker_detection(self):
+        '''Linker detection converts c_link_args as the build does.'''
+        out = 'Microsoft (R) Incremental Linker Version 14.44.35207.1\n'
+        for cls in (ClangClCCompiler, IntelLLVMClCCompiler):
+            with self.subTest(compiler=cls.__name__):
+                with mock.patch.dict(os.environ, {'CFLAGS': '', 'LDFLAGS': '/LIBPATH:/foo -L/bar'}):
+                    env = get_fake_env()
+                with mock.patch('mesonbuild.linkers.detect.Popen_safe',
+                                return_value=(mock.Mock(), out, '')) as popen:
+                    guess_win_linker(env, ['drv'], cls, '1.0', MachineChoice.HOST,
+                                     invoked_directly=False)
+                cmd = popen.call_args[0][0]
+                self.assertNotIn('-L/bar', cmd)
+                for path in ('/LIBPATH:/foo', '/LIBPATH:/bar'):
+                    self.assertEqual(cmd[cmd.index(path) - 1], '-Xlinker')
 
     def _fake_gnu_cc(self, cflags='-DCFLAG', ldflags='-Wl,-O1',
                      linker_cls=linkers.GnuBFDDynamicLinker):

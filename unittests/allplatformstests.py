@@ -1297,7 +1297,12 @@ class AllPlatformTests(BasePlatformTests):
                         self.assertIsInstance(cc.linker, linkers.GnuLikeDynamicLinkerMixin)
                 if isinstance(cc, clangcl):
                     self.assertIsInstance(linker, lib)
-                    self.assertIsInstance(cc.linker, linkers.ClangClDynamicLinker)
+                    if cc.linker.invoked_by_compiler():
+                        # c_ld=clang-cl: the driver uses its default linker,
+                        # link.exe, unless told -fuse-ld=lld
+                        self.assertIsInstance(cc.linker, (linkers.MSVCDynamicLinker, linkers.ClangClDynamicLinker))
+                    else:
+                        self.assertIsInstance(cc.linker, linkers.ClangClDynamicLinker)
                 if isinstance(cc, clang):
                     self.assertIsInstance(linker, ar)
                     if is_osx():
@@ -2089,9 +2094,12 @@ class AllPlatformTests(BasePlatformTests):
         if extra_args is None:
             extra_args = []
         if compiler.get_argument_syntax() == 'msvc':
-            link_cmd = compiler.get_linker_exelist() + [
-                '/NOLOGO', '/DLL', '/DEBUG', '/IMPLIB:' + impfile,
-                '/OUT:' + outfile, objectfile]
+            link_args = ['/NOLOGO', '/DLL', '/DEBUG', '/IMPLIB:' + impfile]
+            if compiler.linker.invoked_by_compiler():
+                # <lang>_ld names the compiler (icx, clang-cl): the driver links
+                link_args = compiler.LINKER_OPTION_STYLE.wrap(link_args)
+            link_cmd = (compiler.get_linker_exelist() + link_args +
+                        compiler.get_linker_output_args(outfile) + [objectfile])
         else:
             if not (compiler.info.is_windows() or compiler.info.is_cygwin() or compiler.info.is_darwin()):
                 extra_args += ['-fPIC']
