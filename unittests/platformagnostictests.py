@@ -643,6 +643,19 @@ class PlatformAgnosticTests(BasePlatformTests):
             self.setconf('-Dneg_int_opt=0')
         self.assertIn('Unknown option: "neg_int_opt"', e.exception.stdout)
 
+    def test_option_type_change(self) -> None:
+        """A value from the command line that is not valid for the new type of
+           an option is changed to the new default."""
+        testdir = self.copy_srcdir(os.path.join(self.common_test_dir, '1 trivial'))
+        options = os.path.join(testdir, 'meson.options')
+        with open(options, 'w', encoding='utf-8') as f:
+            f.write("option('opt', type : 'boolean', value : false)")
+        self.init(testdir, extra_args=['-Dopt=true'])
+        with open(options, 'w', encoding='utf-8') as f:
+            f.write("option('opt', type : 'feature', value : 'auto')")
+        self.build()
+        self.assertEqual(self.getconf('opt'), 'auto')
+
     def test_configure_options_file_added(self) -> None:
         """A new project option file should be detected."""
         testdir = self.copy_srcdir(os.path.join(self.common_test_dir, '1 trivial'))
