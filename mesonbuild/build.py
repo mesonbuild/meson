@@ -187,6 +187,7 @@ if T.TYPE_CHECKING:
         vala_vapi: T.Optional[str]
         install_vala_vapi: bool
         install_vala_vapi_dir: T.Optional[str]
+        env: T.Optional[T.Dict[str, str]]
 
         _allow_no_sources: bool
 
@@ -1159,6 +1160,7 @@ class BuildTarget(Target, BuildTargetProto):
         self.implicit_include_directories = kwargs.get('implicit_include_directories', True)
         self.gnu_symbol_visibility = kwargs.get('gnu_symbol_visibility', '')
         self.rust_dependency_map = kwargs.get('rust_dependency_map', {})
+        self.envvars = kwargs.get('env')
 
         self.swift_interoperability_mode = kwargs.get('swift_interoperability_mode', 'c')
         self.swift_module_name = kwargs.get('swift_module_name') or self.name
