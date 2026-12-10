@@ -1195,6 +1195,10 @@ class OptionStore:
         """Initialize the option store before any project is configured."""
         self.all_options[OptionSource.RUNTIME] = {}
         self.all_options[OptionSource.COMMAND_LINE] = self._user_options(cmd_line_options)
+        self.all_options[OptionSource.SUBPROJECT] = {}
+        self.all_options[OptionSource.OTHER_PROJ] = {}
+        self.all_options[OptionSource.PROJECT] = {}
+        self.subprojects = set()
 
     def get_value_object(self, key: OptionKey) -> AnyOptionType:
         key = self.ensure_and_validate_key(key)
