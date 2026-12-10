@@ -63,12 +63,13 @@ class LinuxCrossArmTests(BaseLinuxCrossTests):
             out = self.init(testdir)
 
         with self.subTest('nested build-only subproject reports correct machine'):
-            self.assertIn('Executing subproject buildtool:hostp for machine: build', out)
+            self.assertIn('Executing subproject buildtool (build):hostp for machine: build', out)
 
         with self.subTest('summary reports correct host subprojects'):
             expected = '\n'.join([
                 'Subprojects (for host machine)',
                 '    both                : YES',
+                '    flaky               : YES',
                 '    recursive-both      : YES',
                 '    recursive-host-only : YES',
             ])
@@ -79,7 +80,9 @@ class LinuxCrossArmTests(BaseLinuxCrossTests):
                 'Subprojects (for build machine)',
                 '    both                : YES',
                 '    buildtool           : YES',
-                '    hostp               : YES',
+                '    flaky               : NO',
+                '                          Assert failed: this subproject only works when cross compiling',
+                '    hostp               : YES (from buildtool (build))',
                 '    recursive-both      : YES',
                 '    recursive-build-only: YES',
                 '    test installs       : YES',
