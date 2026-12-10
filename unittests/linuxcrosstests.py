@@ -28,7 +28,7 @@ def should_run_cross_arm_tests():
     if is_windows():
         return False
 
-    if not platform.machine().lower().startswith('arm'):
+    if platform.machine().lower().startswith('arm'):
         return False
 
     try:
@@ -36,7 +36,7 @@ def should_run_cross_arm_tests():
         # the file exists.  The compiler binary could be a symlink to
         # ccache, in which case it will appear to exist but will fail
         # when called.
-        return subprocess.call(['armv7l-unknown-linux-gnueabihf-gcc', '--version'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+        return subprocess.call(['arm-linux-gnueabihf-gcc', '--version'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
     except FileNotFoundError:
         return False
 
@@ -48,7 +48,7 @@ class LinuxCrossArmTests(BaseLinuxCrossTests):
 
     def setUp(self):
         super().setUp()
-        self.meson_cross_files = [os.path.join(self.src_root, 'cross', 'nixos-armhf.ini')]
+        self.meson_cross_files = [os.path.join(self.src_root, 'cross', 'ubuntu-armhf.txt')]
 
     def test_nested_for_build_subprojects(self) -> None:
         """Test that when cross compiled nested native subprojects report
