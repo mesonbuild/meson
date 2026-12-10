@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2016-2021 The Meson development team
 
+import functools
 import os
 import subprocess
 import unittest
@@ -24,6 +25,23 @@ class BaseLinuxCrossTests(BasePlatformTests):
     libdir = None
 
 
+# CI jobs that run the unit tests and must not skip the cross compilation tests.
+CROSS_COMPILER_CI_JOBS = {'linux-ubuntu-rolling-gcc', 'linux-ubuntu-rolling-clang'}
+
+
+def required_in_ci(should_run):
+    """Raise an error if should_run() returns False in a CI job that must run the tests."""
+    @functools.wraps(should_run)
+    def wrapper(*args, **kwargs):
+        result = should_run(*args, **kwargs)
+        jobname = os.environ.get('MESON_CI_JOBNAME')
+        if not result and jobname in CROSS_COMPILER_CI_JOBS:
+            raise RuntimeError(f'{should_run.__name__}() returned False in CI job {jobname}')
+        return result
+    return wrapper
+
+
+@required_in_ci
 def should_run_cross_arm_tests():
     if is_windows():
         return False
@@ -168,6 +186,7 @@ class LinuxCrossArmTests(BaseLinuxCrossTests):
         self.assertPathExists(stamp_file)
 
 
+@required_in_ci
 def should_run_cross_mingw_tests():
     if is_windows() or is_cygwin():
         return False
