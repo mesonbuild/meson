@@ -507,6 +507,38 @@ class OptionTests(unittest.TestCase):
         value = optstore.get_value_for(name)
         self.assertEqual(value, '1')
 
+    def test_project_options_remove_configure(self):
+        """A stored value for a removed option does not prevent "meson configure"
+           from setting another option."""
+        optstore = OptionStore(False)
+        removed = OptionKey('removed', subproject='')
+        other = OptionKey('other', subproject='')
+        other_option = UserStringOption('other', 'Another option', 'x')
+
+        removed_option = UserStringOption('removed', 'Going away', 'x')
+        optstore.update_project_options({removed: removed_option, other: other_option}, '')
+        optstore.initialize_from_top_level_project_call({}, {OptionKey('removed'): 'y'}, {})
+
+        optstore.update_project_options({other: other_option}, '')
+        optstore.set_from_configure_command({OptionKey('other'): 'y'})
+        self.assertEqual(optstore.get_value_for(other), 'y')
+
+    def test_project_options_remove_new_value(self):
+        """Setting a removed option is an error, even if the value is the one
+           that is already stored."""
+        for value in ('y', 'z'):
+            with self.subTest(value=value):
+                optstore = OptionStore(False)
+                removed = OptionKey('removed', subproject='')
+
+                removed_option = UserStringOption('removed', 'Going away', 'x')
+                optstore.update_project_options({removed: removed_option}, '')
+                optstore.initialize_from_top_level_project_call({}, {OptionKey('removed'): 'y'}, {})
+
+                optstore.update_project_options({}, '')
+                with self.assertRaisesRegex(MesonException, 'Unknown option: "removed"'):
+                    optstore.set_from_configure_command({OptionKey('removed'): value})
+
     def test_pending_augment_validation(self):
         name = 'b_lto'
         subproject = 'mysubproject'
