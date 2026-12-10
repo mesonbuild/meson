@@ -813,8 +813,17 @@ class OptionStore:
         self.extra_args_from_env: T.Dict[OptionKey, OptionKey] = {}
         # Global options that were set by the last resolution of the toplevel project
         self.custom_globals: T.Set[OptionKey] = set()
+        # Project options whose definition changed in this run.  Their values
+        # from previous runs might not be valid anymore.
+        self.redefined_options: T.Set[OptionKey] = set()
+        # Options that were set with set_from_configure_command() in this run.
+        self.new_options: T.Set[OptionKey] = set()
         # Class for host-aware path handling
         self.pure_path_class: T.Type[pathlib.PurePath] = pathlib.PurePath
+
+    def __getstate__(self) -> T.Dict[str, object]:
+        # Do not save the state that only applies to the current run.
+        return {**self.__dict__, 'redefined_options': set(), 'new_options': set()}
 
     def set_host_machine(self, machine: MachineInfo) -> None:
         """Use the given MachineInfo for host-aware path handling."""
@@ -1162,6 +1171,7 @@ class OptionStore:
                 continue
             self._update_user_option(key, valstr)
             if valstr is not None:
+                self.new_options.add(key)
                 dirty |= self.set_user_option(key, valstr)
                 continue
 
@@ -1386,6 +1396,32 @@ class OptionStore:
         mlog.warning(f'Old value(s) of {key} are no longer valid, resetting to default ({default}).',
                      once=True, fatal=False)
 
+    def _is_stale(self, key: OptionKey) -> bool:
+        """Whether the value of key was stored by a previous run, for an option
+           whose definition has changed since."""
+        if key in self.new_options:
+            return False
+        # Only machine files and command lines persist from invocation to invocation,
+        # so anything that has a different source cannot ever be stale
+        if self._highest_priority_source(key) not in {OptionSource.MACHINE_FILE, OptionSource.COMMAND_LINE}:
+            return False
+        if key.subproject is None:
+            key = key.as_root()
+        return key in self.redefined_options
+
+    def _apply_value(self, key: OptionKey, value: ElementaryOptionValues,
+                     first_invocation: bool) -> None:
+        """Set an option while resolving, ignoring stale values that are not
+           valid anymore."""
+        try:
+            self.set_user_option(key, value, first_invocation)
+        except MesonException:
+            if not self._is_stale(key):
+                raise
+            self._warn_invalid_value(key)
+            self.all_options[OptionSource.MACHINE_FILE].pop(key, None)
+            self.all_options[OptionSource.COMMAND_LINE].pop(key, None)
+
     def initialize_from_top_level_project_call(self, project_default_options: OptionDict) -> None:
         for key in [k for k in self.all_options[OptionSource.PROJECT] if not k.subproject]:
             del self.all_options[OptionSource.PROJECT][key]
@@ -1468,7 +1504,7 @@ class OptionStore:
         values = self._collect_values(subproject)
         for key, valstr in values.items():
             self.pending_options.pop(key, None)
-            self.set_user_option(key, valstr, True)
+            self._apply_value(key, valstr, True)
 
         self.subprojects.add(subproject)
 
@@ -1528,6 +1564,7 @@ class OptionStore:
 
             self.remove(key)
             self.add_project_option(key, value)
+            self.redefined_options.add(key)
             if key not in self.augments:
                 # The old option had no value of its own, keep the default or
                 # (for yielding options) the parent

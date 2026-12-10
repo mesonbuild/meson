@@ -675,6 +675,26 @@ class OptionTests(unittest.TestCase):
         optstore.update_project_options({feature: new_feature}, '')
         self.assertEqual(optstore.get_value_for(feature), 'auto')
 
+    def test_project_options_type_change_configure(self):
+        """An old value from the command line that is not valid anymore does not
+           prevent "meson configure" from setting another option."""
+        optstore = OptionStore(False)
+        feature = OptionKey('feature', subproject='')
+        other = OptionKey('other', subproject='')
+        other_option = UserStringOption('other', 'Another option', 'x')
+
+        optstore.set_user_options({OptionKey('feature'): 'true'})
+        old_feature = UserBooleanOption('feature', 'A feature', False)
+        optstore.update_project_options({feature: old_feature, other: other_option}, '')
+        optstore.initialize_from_top_level_project_call({})
+
+        new_feature = UserComboOption('feature', 'A feature', 'auto',
+                                      choices=['enabled', 'disabled', 'auto'])
+        optstore.update_project_options({feature: new_feature, other: other_option}, '')
+        optstore.set_from_configure_command({OptionKey('other'): 'y'})
+        self.assertEqual(optstore.get_value_for(feature), 'auto')
+        self.assertEqual(optstore.get_value_for(other), 'y')
+
     def test_project_options_type_change_try(self):
         """An option that changes type keeps its old value through the deprecation dictionary."""
         optstore = OptionStore(False)
