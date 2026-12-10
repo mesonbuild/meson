@@ -14,6 +14,7 @@ import copy
 import os
 import typing as T
 import unittest
+from unittest import mock
 
 
 def make_machine(system: str) -> MachineInfo:
@@ -761,6 +762,23 @@ class OptionTests(unittest.TestCase):
                                       choices=['enabled', 'disabled', 'auto'])
         with self.assertRaisesRegex(MesonException, 'bogus'):
             self._project_call(optstore, {feature: new_feature})
+
+    def test_project_options_type_change_replaced(self):
+        """No warning is printed if the command line replaces an old value that
+           is not valid anymore."""
+        optstore = OptionStore(False)
+        feature = OptionKey('feature', subproject='')
+
+        optstore.set_user_options({OptionKey('feature'): 'true'})
+        self._project_call(optstore, {feature: UserBooleanOption('feature', 'A feature', False)})
+
+        optstore.set_from_configure_command({OptionKey('feature'): 'enabled'})
+        new_feature = UserComboOption('feature', 'A feature', 'auto',
+                                      choices=['enabled', 'disabled', 'auto'])
+        with mock.patch('mesonbuild.mlog.warning') as warning:
+            self._project_call(optstore, {feature: new_feature})
+        warning.assert_not_called()
+        self.assertEqual(optstore.get_value_for(feature), 'enabled')
 
     def test_project_options_type_change_try(self):
         """An option that changes type keeps its old value through the deprecation dictionary."""

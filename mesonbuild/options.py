@@ -818,12 +818,16 @@ class OptionStore:
         self.redefined_options: T.Set[OptionKey] = set()
         # Options that were set with set_from_configure_command() in this run.
         self.new_options: T.Set[OptionKey] = set()
+        # Project options whose old value was rejected, to be reported by
+        # print_warnings().
+        self.invalid_values: T.Set[OptionKey] = set()
         # Class for host-aware path handling
         self.pure_path_class: T.Type[pathlib.PurePath] = pathlib.PurePath
 
     def __getstate__(self) -> T.Dict[str, object]:
         # Do not save the state that only applies to the current run.
-        return {**self.__dict__, 'redefined_options': set(), 'new_options': set()}
+        return {**self.__dict__, 'redefined_options': set(), 'new_options': set(),
+                'invalid_values': set()}
 
     def set_host_machine(self, machine: MachineInfo) -> None:
         """Use the given MachineInfo for host-aware path handling."""
@@ -1366,14 +1370,21 @@ class OptionStore:
             del self.pending_options[key]
         return values
 
-    def _warn_invalid_value(self, key: OptionKey) -> None:
-        """Warn that the old value of a project option is discarded.  The
-           warning is printed only once for each option."""
+    def _record_invalid_value(self, key: OptionKey) -> None:
+        """Remember that the old value of a project option was rejected."""
         if key.subproject is None:
             key = key.as_root()
-        default = self.options[key].default
-        mlog.warning(f'Old value(s) of {key} are no longer valid, resetting to default ({default}).',
-                     once=True, fatal=False)
+        self.invalid_values.add(key)
+
+    def print_warnings(self, subproject: T.Optional[str] = None) -> None:
+        """Warn about the options, of one project or of all of them, whose old
+           value was rejected and was not replaced by another one."""
+        for key in sorted(self.invalid_values):
+            if subproject is None or key.subproject == subproject:
+                default = self.options[key].default
+                mlog.warning(f'Old value(s) of {key} are no longer valid, resetting to default ({default}).',
+                             fatal=False)
+                self.invalid_values.remove(key)
 
     def _is_stale(self, key: OptionKey) -> bool:
         """Whether the value of key was stored by a previous run, for an option
@@ -1402,9 +1413,12 @@ class OptionStore:
         except MesonException:
             if not self._is_stale(key):
                 raise
-            self._warn_invalid_value(key)
+            self._record_invalid_value(key)
             self.all_options[OptionSource.MACHINE_FILE].pop(key, None)
             self.all_options[OptionSource.COMMAND_LINE].pop(key, None)
+        else:
+            # The rejected value was replaced, there is nothing to report.
+            self.invalid_values.discard(key.as_root() if key.subproject is None else key)
 
     def _resolve_toplevel(self, first_invocation: bool = True) -> None:
         """Compute the values of global options and of the toplevel project's
@@ -1427,6 +1441,7 @@ class OptionStore:
             if key.name != 'prefix':
                 self.pending_options.pop(key, None)
                 self._apply_value(key, valstr, first_invocation)
+        self.print_warnings('')
 
     def initialize_from_top_level_project_call(self, project_default_options: OptionDict) -> None:
         for key in [k for k in self.all_options[OptionSource.PROJECT] if not k.subproject]:
@@ -1499,6 +1514,7 @@ class OptionStore:
         for key, valstr in values.items():
             self.pending_options.pop(key, None)
             self._apply_value(key, valstr, first_invocation)
+        self.print_warnings(subproject)
 
     def _highest_priority_source(self, key: OptionKey) -> T.Optional[OptionSource]:
         """Return the source with the highest priority that sets key, or None."""
@@ -1568,7 +1584,7 @@ class OptionStore:
             try:
                 self.set_option(key, old_value)
             except MesonException:
-                self._warn_invalid_value(key)
+                self._record_invalid_value(key)
 
         # Find any extranious keys for this project and remove them
         potential_removed_keys = self.options.keys() - project_options.keys()

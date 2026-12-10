@@ -378,6 +378,8 @@ def run_impl(options: CMDOptions, builddir: str) -> int:
         if c.default_values_only and not print_only:
             raise mesonlib.MesonException('No valid build directory found, cannot modify options.')
         if c.default_values_only or print_only:
+            if not c.default_values_only:
+                c.coredata.optstore.print_warnings()
             c.print_conf(options.pager)
             return 0
 
@@ -387,6 +389,7 @@ def run_impl(options: CMDOptions, builddir: str) -> int:
                 c.coredata.optstore.resolve_configured()
                 save = True
             cmdline.write_cmd_line_file(unwrap(c.build).environment)
+        c.coredata.optstore.print_warnings()
         if options.clearcache:
             c.clear_cache()
             save = True
