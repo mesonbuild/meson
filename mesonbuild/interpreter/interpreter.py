@@ -3843,7 +3843,7 @@ class Interpreter(InterpreterBase, HoldableObject):
 
         # This is not accessible from the DSL, so we need to initialize it
         # ourselves.
-        final['depend_files'] = []
+        final['depend_files'] = kwargs.get('depend_files', [])
 
         # Check for non-existent PCH files.
         missing: T.List[str] = []
