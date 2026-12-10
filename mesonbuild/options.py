@@ -1275,6 +1275,14 @@ class OptionStore:
             valobj.set_value(new_value)
         self.options[OptionKey('prefix')].set_value(prefix)
 
+    def _warn_invalid_value(self, key: OptionKey, value: object) -> None:
+        """Warn that the old value of a project option is discarded.  The
+           warning is printed only once for each option."""
+        if key.subproject is None:
+            key = key.as_root()
+        mlog.warning(f'Old value(s) of {key} are no longer valid, resetting to default ({value.value}).',
+                     once=True, fatal=False)
+
     def initialize_from_top_level_project_call(self,
                                                project_default_options_in: OptionDict,
                                                cmd_line_options_in: dict[OptionKey, str | None],
@@ -1392,18 +1400,17 @@ class OptionStore:
                 raise MesonBugException(f'Tried to set an option for subproject {key.subproject} from {subproject}!')
 
             oldval = self.get_value_object(key)
-            if type(oldval) is not type(value):
-                self.set_option(key, value.value)
-            elif choices_are_different(oldval, value):
-                # If the choices have changed, use the new value, but attempt
-                # to keep the old options. If they are not valid keep the new
-                # defaults but warn.
-                self.options[key] = value
-                try:
-                    value.set_value(oldval.value)
-                except MesonException:
-                    mlog.warning(f'Old value(s) of {key} are no longer valid, resetting to default ({value.value}).',
-                                 fatal=False)
+            if type(oldval) is type(value) and not choices_are_different(oldval, value):
+                # Same type and same choice, nothing to do
+                continue
+
+            self.options[key] = value
+            # Use the new value, but attempt to keep the old options (possibly
+            # through deprecation).
+            try:
+                self.set_option(key, oldval.value)
+            except MesonException:
+                self._warn_invalid_value(key, value)
 
         # Find any extranious keys for this project and remove them
         potential_removed_keys = self.options.keys() - project_options.keys()
