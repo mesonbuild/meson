@@ -2559,6 +2559,25 @@ class AllPlatformTests(BasePlatformTests):
                 self.assertEqual(item['value'], ['b', 'c'])
                 self.assertEqual(item['choices'], ['b', 'c', 'd'])
 
+        self.wipe()
+        self.mac_ci_delay()
+
+        # Values from the command line that are not valid anymore are changed
+        # to the new defaults
+        shutil.copy(options1, real_options)
+        self.init(str(testdir), extra_args=['-Dcombo=a', '-Darray=a'])
+        self.mac_ci_delay()
+        shutil.copy(options2, real_options)
+        self.build()
+        opts = self.introspect('--buildoptions')
+        for item in opts:
+            if item['name'] == 'combo':
+                self.assertEqual(item['value'], 'b')
+                self.assertEqual(item['choices'], ['b', 'c', 'd'])
+            elif item['name'] == 'array':
+                self.assertEqual(item['value'], ['b'])
+                self.assertEqual(item['choices'], ['b', 'c', 'd'])
+
     def test_options_listed_in_build_options(self) -> None:
         """Detect when changed options become listed in build options."""
         testdir = os.path.join(self.unit_test_dir, '113 list build options')
