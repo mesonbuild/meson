@@ -507,6 +507,74 @@ class OptionTests(unittest.TestCase):
         value = optstore.get_value_for(name)
         self.assertEqual(value, '1')
 
+    def test_project_options_remove(self):
+        """An option that is removed from the option file is dropped from the store."""
+        optstore = OptionStore(False)
+        optstore.initialize_from_top_level_project_call({}, {}, {})
+        removed = OptionKey('removed', subproject='')
+
+        optstore.add_project_option(removed, UserStringOption('removed', 'Going away', 'x'))
+        optstore.update_project_options({}, '')
+        self.assertNotIn(removed, optstore.options)
+        # In a full "meson setup", a -D for the removed option would be caught
+        # by check_unused_options().
+
+    def test_project_options_type_change_deprecated(self):
+        """An option that changes type keeps its old value through the deprecation dictionary."""
+        optstore = OptionStore(False)
+        optstore.initialize_from_top_level_project_call({}, {}, {})
+        feature = OptionKey('feature', subproject='')
+
+        optstore.add_project_option(feature, UserBooleanOption('feature', 'A feature', False))
+        optstore.set_option(feature, True)
+
+        new_feature = UserComboOption('feature', 'A feature', 'auto',
+                                      choices=['enabled', 'disabled', 'auto'],
+                                      deprecated={'true': 'enabled', 'false': 'disabled'})
+        optstore.update_project_options({feature: new_feature}, '')
+        self.assertEqual(optstore.get_value_for(feature), 'enabled')
+
+    def test_project_options_type_change_invalid(self):
+        """An option that changes type takes the new default if its old value
+           is not valid anymore."""
+        optstore = OptionStore(False)
+        optstore.initialize_from_top_level_project_call({}, {}, {})
+        feature = OptionKey('feature', subproject='')
+
+        optstore.add_project_option(feature, UserBooleanOption('feature', 'A feature', False))
+        optstore.set_option(feature, True)
+
+        new_feature = UserComboOption('feature', 'A feature', 'auto',
+                                      choices=['enabled', 'disabled', 'auto'])
+        optstore.update_project_options({feature: new_feature}, '')
+        self.assertEqual(optstore.get_value_for(feature), 'auto')
+
+    def test_project_options_type_change_try(self):
+        """An option that changes type keeps its old value through the deprecation dictionary."""
+        optstore = OptionStore(False)
+        optstore.initialize_from_top_level_project_call({}, {}, {})
+        other = OptionKey('other', subproject='')
+
+        optstore.add_project_option(other, UserStringOption('other', 'Another option', 'old'))
+
+        new_other = UserComboOption('other', 'Another option', 'old',
+                                      choices=['old', 'new'])
+        optstore.update_project_options({other: new_other}, '')
+        self.assertEqual(optstore.get_value_for(other), 'old')
+
+    def test_project_options_unchanged(self):
+        """The value of an option is kept if its definition is the same."""
+        optstore = OptionStore(False)
+        optstore.initialize_from_top_level_project_call({}, {}, {})
+        key = OptionKey('choice', subproject='')
+
+        optstore.add_project_option(key, UserComboOption('choice', 'An option', 'x', choices=['x', 'y']))
+        optstore.set_option(key, 'y')
+
+        new_option = UserComboOption('choice', 'An option', 'x', choices=['x', 'y'])
+        optstore.update_project_options({key: new_option}, '')
+        self.assertEqual(optstore.get_value_for(key), 'y')
+
     def test_project_options_remove_configure(self):
         """A stored value for a removed option does not prevent "meson configure"
            from setting another option."""
