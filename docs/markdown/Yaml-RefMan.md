@@ -40,13 +40,28 @@ These tags do **not** need to be put in inline code! A hotdoc extension handles
 the formatting here. If tags need to be placed (for instance, to include reference
 directly in code blocks), the `[[#<remaining tag>]]` syntax should be used.
 
-Examples:
+### Examples
+
+Source:
+<pre><code>- Functions: &lbrack;&lbrack;executable]]
+- Methods: &lbrack;&lbrack;meson.version]]
+- Objects: &lbrack;&lbrack;@str]]</code></pre>
+
+Rendered:
 - Functions: [[executable]]
 - Methods: [[meson.version]]
 - Objects: [[@str]]
 
 Now the same in a code block:
 
+Source:
+<pre><code>&grave;&grave;&grave;meson
+&lbrack;&lbrack;#@str]] &lbrack;&lbrack;#executable]]('main', &lbrack;
+    'file_@0@.cpp'.format(&lbrack;&lbrack;#meson.version]])
+])
+&grave;&grave;&grave;</code></pre>
+
+Rendered:
 ```meson
 [[#@str]] [[#executable]]('main', [
     'file_@0@.cpp'.format([[#meson.version]])
