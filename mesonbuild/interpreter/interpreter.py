@@ -3841,11 +3841,16 @@ class Interpreter(InterpreterBase, HoldableObject):
                     'rust_dependency_map', 'override_options'):
             final[arg] = kwargs[arg]
 
-        # this is not accessable from the DSL, so we need to initialize it
-        # ourselves
-        final['depend_files'] = []
+        # This is not exposed through the DSL, thus its presence in `kwargs`
+        # is not guaranteed by the validators, but we want to be able to
+        # specify it when instantiating a target via intermediate layers.
+        final['env'] = kwargs.get('env')
 
-        # Check for non-existant PCH files
+        # This is not accessible from the DSL, so we need to initialize it
+        # ourselves.
+        final['depend_files'] = kwargs.get('depend_files', [])
+
+        # Check for non-existent PCH files.
         missing: T.List[str] = []
         for each in itertools.chain(kwargs['c_pch'] or [], kwargs['cpp_pch'] or []):
             if each is not None:

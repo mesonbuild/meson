@@ -431,6 +431,7 @@ class BuildTarget(BaseBuildTarget):
     cython_args: T.List[str]
     nasm_args: T.List[str]
     masm_args: T.List[str]
+    env: NotRequired[dict[str, str]]
 
 
 class _LibraryMixin(TypedDict):
