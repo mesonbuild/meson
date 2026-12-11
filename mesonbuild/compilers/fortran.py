@@ -616,6 +616,22 @@ class LlvmFlangFortranCompiler(ClangCompiler, FortranCompiler):
                           '3': default_warn_args,
                           'everything': default_warn_args}
 
+    def get_options(self) -> 'MutableKeyedOptionDictType':
+        opts = super().get_options()
+        fortran_stds = ['legacy', 'f95', 'f2003', 'f2008', 'f2018']
+        self._update_language_stds(opts, fortran_stds)
+        return opts
+
+    def get_option_std_args(self, target: BuildTarget, subproject: T.Optional[str] = None) -> T.List[str]:
+        args: T.List[str] = []
+        std = self.get_compileropt_value('std', target, subproject)
+        assert isinstance(std, str)
+        # flang has implicit support for all fortran standards, but only
+        # explicit support for -std=f2018
+        if std == 'f2018':
+            args.append('-std=' + std)
+        return args
+
     def get_colorout_args(self, colortype: str) -> T.List[str]:
         # not yet supported, see https://github.com/llvm/llvm-project/issues/89888
         return []
