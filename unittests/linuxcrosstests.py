@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2016-2021 The Meson development team
 
+import functools
 import os
 import subprocess
 import unittest
@@ -24,11 +25,28 @@ class BaseLinuxCrossTests(BasePlatformTests):
     libdir = None
 
 
+# CI jobs that run the unit tests and must not skip the cross compilation tests.
+CROSS_COMPILER_CI_JOBS = {'linux-ubuntu-rolling-gcc', 'linux-ubuntu-rolling-clang'}
+
+
+def required_in_ci(should_run):
+    """Raise an error if should_run() returns False in a CI job that must run the tests."""
+    @functools.wraps(should_run)
+    def wrapper(*args, **kwargs):
+        result = should_run(*args, **kwargs)
+        jobname = os.environ.get('MESON_CI_JOBNAME')
+        if not result and jobname in CROSS_COMPILER_CI_JOBS:
+            raise RuntimeError(f'{should_run.__name__}() returned False in CI job {jobname}')
+        return result
+    return wrapper
+
+
+@required_in_ci
 def should_run_cross_arm_tests():
     if is_windows():
         return False
 
-    if not platform.machine().lower().startswith('arm'):
+    if platform.machine().lower().startswith('arm'):
         return False
 
     try:
@@ -36,7 +54,7 @@ def should_run_cross_arm_tests():
         # the file exists.  The compiler binary could be a symlink to
         # ccache, in which case it will appear to exist but will fail
         # when called.
-        return subprocess.call(['armv7l-unknown-linux-gnueabihf-gcc', '--version'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+        return subprocess.call(['arm-linux-gnueabihf-gcc', '--version'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
     except FileNotFoundError:
         return False
 
@@ -48,7 +66,7 @@ class LinuxCrossArmTests(BaseLinuxCrossTests):
 
     def setUp(self):
         super().setUp()
-        self.meson_cross_files = [os.path.join(self.src_root, 'cross', 'nixos-armhf.ini')]
+        self.meson_cross_files = [os.path.join(self.src_root, 'cross', 'ubuntu-armhf.txt')]
 
     def test_nested_for_build_subprojects(self) -> None:
         """Test that when cross compiled nested native subprojects report
@@ -63,12 +81,13 @@ class LinuxCrossArmTests(BaseLinuxCrossTests):
             out = self.init(testdir)
 
         with self.subTest('nested build-only subproject reports correct machine'):
-            self.assertIn('Executing subproject buildtool:hostp for machine: build', out)
+            self.assertIn('Executing subproject buildtool (build):hostp for machine: build', out)
 
         with self.subTest('summary reports correct host subprojects'):
             expected = '\n'.join([
                 'Subprojects (for host machine)',
                 '    both                : YES',
+                '    flaky               : YES',
                 '    recursive-both      : YES',
                 '    recursive-host-only : YES',
             ])
@@ -79,7 +98,9 @@ class LinuxCrossArmTests(BaseLinuxCrossTests):
                 'Subprojects (for build machine)',
                 '    both                : YES',
                 '    buildtool           : YES',
-                '    hostp               : YES',
+                '    flaky               : NO',
+                '                          Assert failed: this subproject only works when cross compiling',
+                '    hostp               : YES (from buildtool (build))',
                 '    recursive-both      : YES',
                 '    recursive-build-only: YES',
                 '    test installs       : YES',
@@ -165,6 +186,7 @@ class LinuxCrossArmTests(BaseLinuxCrossTests):
         self.assertPathExists(stamp_file)
 
 
+@required_in_ci
 def should_run_cross_mingw_tests():
     if is_windows() or is_cygwin():
         return False
