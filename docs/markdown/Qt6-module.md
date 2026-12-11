@@ -5,10 +5,16 @@
 The Qt6 module provides methods to automatically deal with the various
 tools and steps required for Qt.
 
-<div class="alert alert-warning">
-<strong>Warning:</strong> before version 0.63.0 Meson would fail to find
-Qt 6.1 or later due to the Qt tools having moved to the libexec subdirectory,
-and tool names being suffixed with only the Qt major version number e.g. qmake6.
+<aside class="note note-warning">
+<div class="note-topbar note-topbar-warning">
+  <span class="glyphicon glyphicon-warning-sign"></span>
+  <span class="note-title">Warning:</span>
+</div>
+<div class="note-content">
+Before version 0.63.0 Meson would fail to find Qt 6.1 or later
+due to the Qt tools having moved to the libexec subdirectory,
+and tool names being suffixed
+with only the Qt major version number e.g. qmake6.
 </div>
 
 ## Dependencies
