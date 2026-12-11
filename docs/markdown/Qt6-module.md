@@ -16,6 +16,7 @@ due to the Qt tools having moved to the libexec subdirectory,
 and tool names being suffixed
 with only the Qt major version number e.g. qmake6.
 </div>
+</aside>
 
 ## Dependencies
 
