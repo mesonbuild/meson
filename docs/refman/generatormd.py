@@ -9,6 +9,7 @@ from .model import (
     ReferenceManual,
     Function,
     Method,
+    NamedObject,
     Object,
     ObjectType,
     Type,
@@ -37,6 +38,8 @@ FunctionDictType = T.Dict[
         T.List[str],
     ]
 ]
+
+_N = T.TypeVar('_N', bound=NamedObject)
 
 _ROOT_BASENAME = 'Reference-manual'
 
@@ -134,6 +137,13 @@ class GeneratorMD(GeneratorBase):
 
         self._write_file(result, file_id)
 
+    @staticmethod
+    def code_brief(raw: _N) -> str:
+        """Render brief strings with [[link]]s transformed to [[#link]]."""
+        brief = GeneratorBase.brief(raw)
+        # Remove markdown links
+        brief = re.sub(r'\[([^\]]+)\]\([^\)]+\)', r'\1', brief)
+        return re.sub(r'\[\[([^#])', r'[[#\1', brief)
 
     # Actual generator functions
     def _gen_func_or_method(self, func: Function) -> FunctionDictType:
