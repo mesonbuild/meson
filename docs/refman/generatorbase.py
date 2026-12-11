@@ -21,8 +21,8 @@ class GeneratorBase(metaclass=ABCMeta):
     def brief(raw: _N) -> str:
         desc_lines = raw.description.split('\n')
         brief = desc_lines[0]
-        if '.' in brief and '[[' not in brief:
-            brief = brief[:brief.index('.')]
+        if '.' in brief and '[' not in brief:
+            brief = brief[:brief.rfind('.') + 1]
         return brief.strip()
 
     @staticmethod
