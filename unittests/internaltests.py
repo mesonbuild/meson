@@ -543,6 +543,14 @@ InstalledDir: /usr/bin'''), '14.0.0-1ubuntu1.1')
                     with mock.patch.object(compiler, 'get_compileropt_value', return_value=standard):
                         self.assertEqual(compiler.get_option_std_args(None), expected)
 
+    def test_intel_cl_fortran_no_show_dep_args(self):
+        # ifort/ifx on Windows are MSVC-like but do not accept /showIncludes
+        from mesonbuild.compilers.fortran import IntelClFortranCompiler, IntelLLVMClFortranCompiler
+        for compiler_class in (IntelClFortranCompiler, IntelLLVMClFortranCompiler):
+            with self.subTest(compiler=compiler_class.id):
+                compiler = object.__new__(compiler_class)
+                self.assertEqual(compiler.get_show_dep_args(), [])
+
     def test_compiler_args_class_visualstudio(self):
         env = get_fake_env()
         linker = linkers.MSVCDynamicLinker(env, MachineChoice.HOST, [])

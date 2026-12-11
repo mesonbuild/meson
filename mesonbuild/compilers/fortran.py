@@ -485,6 +485,10 @@ class IntelClFortranCompiler(IntelVisualStudioLikeCompiler, FortranCompiler):
         self._update_language_stds(opts, ['none', 'legacy', 'f95', 'f2003', 'f2008', 'f2018'])
         return opts
 
+    def get_show_dep_args(self) -> T.List[str]:
+        # Intel Fortran on Windows is MSVC-like but does not know /showIncludes
+        return []
+
     def get_option_std_args(self, target: BuildTarget, subproject: T.Optional[str] = None) -> T.List[str]:
         args: T.List[str] = []
         std = self.get_compileropt_value('std', target, subproject)
