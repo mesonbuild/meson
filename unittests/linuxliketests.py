@@ -1894,6 +1894,18 @@ class LinuxlikeTests(BasePlatformTests):
         # If so, we can test that cmake works with "gcc -m32"
         self.do_one_test_with_nativefile('../cmake/1 basic', "['gcc', '-m32']")
 
+    def test_native_file_multilib_machine(self):
+        if mesonbuild.envconfig.detect_cpu_family({}) != 'x86_64':
+            raise SkipTest('Test only applicable to x86_64')
+        try:
+            self.do_one_test_with_nativefile('1 trivial', "['gcc', '-m32']")
+        except subprocess.CalledProcessError:
+            raise SkipTest('Not GCC, or GCC does not have the -m32 option')
+
+        machines = self.introspect('--machines')
+        self.assertEqual(machines['host']['cpu_family'], 'x86')
+        self.assertEqual(machines['build']['cpu_family'], 'x86')
+
     @skipUnless(is_linux() or is_osx(), 'Test only applicable to Linux and macOS')
     def test_install_strip(self):
         testdir = os.path.join(self.unit_test_dir, '103 strip')
