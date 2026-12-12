@@ -520,6 +520,28 @@ InstalledDir: /usr/bin'''), '14.0.0-1ubuntu1.1')
         self.assertEqual(cc.get_import_std_args(base + ['/Isome', '/Od', '/D_HAS_EXCEPTIONS']),
                          ['/D_HAS_EXCEPTIONS=1', '/EHsc', '/MD', '/permissive-', '/std:c++latest', '/utf-8'])
 
+    def test_msvc_cpp23_std(self):
+        env = get_fake_env()
+        linker = linkers.MSVCDynamicLinker(env, MachineChoice.HOST, [])
+
+        # /std:c++23 was added in MSVC Build Tools 14.52 (cl 19.52)
+        for version, supported in [('19.51.0', False), ('19.52.0', True)]:
+            with self.subTest(version=version):
+                cc = VisualStudioCPPCompiler([], ['cl'], version, MachineChoice.HOST, env, 'x64', linker=linker)
+                choices = cc.get_options()[cc.form_compileropt_key('std')].choices
+                for std in ('c++23', 'vc++23'):
+                    self.assertEqual(std in choices, supported)
+
+        # c++23 adds /permissive- (strict conformance), vc++23 does not
+        cc = VisualStudioCPPCompiler([], ['cl'], '19.52.0', MachineChoice.HOST, env, 'x64', linker=linker)
+        for k, o in cc.get_options().items():
+            env.coredata.optstore.add_compiler_option('cpp', k, o)
+        key = cc.form_compileropt_key('std')
+        for std, expected in [('c++23', ['/std:c++23', '/permissive-']), ('vc++23', ['/std:c++23'])]:
+            with self.subTest(std=std):
+                env.coredata.optstore.set_option(key, std)
+                self.assertEqual(cc.get_option_std_args(None), expected)
+
     def test_intel_fortran_standard_args(self):
         from mesonbuild.compilers.fortran import (
             IntelFortranCompiler, IntelLLVMFortranCompiler,
