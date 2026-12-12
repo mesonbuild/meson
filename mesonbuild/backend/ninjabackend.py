@@ -49,6 +49,7 @@ if T.TYPE_CHECKING:
     from ..compilers.mixins.visualstudio import MSVCCompiler
     from ..compilers.rust import RustCompiler
     from ..compilers.swift import SwiftCompiler
+    from ..compilers.zig import ZigCompiler
     from ..mesonlib import FileOrString
     from .backends import TargetIntrospectionData, CompilerIntrospectionData, LinkerIntrospectionData
 
@@ -1019,7 +1020,6 @@ class NinjaBackend(backends.Backend):
         header_deps = []
         unity_src: list[File] = []
         unity_deps = [] # Generated sources that must be built before compiling a Unity target.
-        header_deps += self.get_generated_headers(target)
 
         if is_unity:
             # Warn about incompatible sources if a unity build is enabled
@@ -1152,6 +1152,7 @@ class NinjaBackend(backends.Backend):
             # Skip the link stage for this special type of target
             return
 
+        # XXX: might need to pass this if ZIG?
         if not isinstance(target, build.StaticLibrary):
             final_obj_list = obj_list
         elif target.prelink:
@@ -2543,7 +2544,11 @@ class NinjaBackend(backends.Backend):
                     continue
                 rule = '{}_LINKER{}'.format(langname, self.get_rule_suffix(for_machine))
                 command = compiler.get_linker_exelist()
-                args = ['$ARGS'] + NinjaCommandArg.list(compiler.get_linker_output_args('$out'), Quoting.none) + ['$in', '$LINK_ARGS']
+                args: T.List[str] = []
+                if langname == 'zig':
+                    args.append('$MODE')
+                args += ['$ARGS']
+                args += NinjaCommandArg.list(compiler.get_linker_output_args('$out'), Quoting.none) + ['$in', '$LINK_ARGS']
                 description = 'Linking target $out'
                 if num_pools > 0:
                     pool = 'pool = link_pool'
@@ -2635,6 +2640,14 @@ class NinjaBackend(backends.Backend):
         depstyle = 'gcc'
         self.add_rule(NinjaRule(rule, command, [], description, deps=depstyle,
                                 depfile=depfile))
+
+    def generate_zig_compile_rules(self, compiler: ZigCompiler) -> None:
+        rule = self.compiler_to_rule_name(compiler)
+        # Compile only args adds the verb `build-obj`, which must be the first argument
+        command = compiler.get_exelist() + compiler.get_compile_only_args() + ['$ARGS', '$in']
+        command += NinjaCommandArg.list(compiler.get_output_args('$out'), Quoting.none)
+        description = 'Compiling Zig source $in'
+        self.add_rule(NinjaRule(rule, command, [], description))
 
     def generate_swift_compile_rules(self, compiler: SwiftCompiler) -> None:
         rule = self.compiler_to_rule_name(compiler)
@@ -2737,6 +2750,9 @@ https://gcc.gnu.org/bugzilla/show_bug.cgi?id=47485'''))
             return
         if langname == 'rust':
             self.generate_rust_compile_rules(T.cast('RustCompiler', compiler))
+            return
+        if langname == 'zig':
+            self.generate_zig_compile_rules(compiler)
             return
         if langname == 'swift':
             if self.environment.machines.matches_build_machine(compiler.for_machine):
@@ -3240,7 +3256,7 @@ https://gcc.gnu.org/bugzilla/show_bug.cgi?id=47485'''))
                                 unity_sources: list[File] | None = None,
                                 ) -> T.Tuple[str, str]:
         """
-        Compiles C/C++, ObjC/ObjC++, Fortran, and D sources
+        Compiles C/C++, ObjC/ObjC++, Fortran, D, and Zig sources
         """
         header_deps = header_deps if header_deps is not None else []
         order_deps = order_deps if order_deps is not None else []
@@ -3981,6 +3997,8 @@ https://gcc.gnu.org/bugzilla/show_bug.cgi?id=47485'''))
         if compile_args:
             elem.add_item('ARGS', compile_args)
         elem.add_item('LINK_ARGS', commands)
+        if linker.id == 'zig':
+            elem.add_item('MODE', 'build-exe' if isinstance(target, build.Executable) else 'build-lib')
         self.create_target_linker_introspection(target, linker, commands)
         return elem
 
