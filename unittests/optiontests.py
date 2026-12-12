@@ -10,6 +10,7 @@ from mesonbuild.options import (
 from mesonbuild.envconfig import MachineInfo
 from mesonbuild.utils.universal import MesonException, MachineChoice
 
+import copy
 import os
 import typing as T
 import unittest
@@ -496,6 +497,25 @@ class OptionTests(unittest.TestCase):
         configure({}, {OptionKey('prefix'): '/usr'})
         self.assertEqual(optstore.get_value_for(sysconfdir), '/etc')
 
+    def test_invalid_pending_value(self):
+        """If the pending value of an option is invalid when the option is added,
+           the option is not left behind, so that the value is checked again
+           when the option is added later."""
+        name = 'c_std'
+        opt = UserComboOption(name, 'C language standard to use', 'none', choices=['none', 'c11'])
+
+        key = OptionKey(name)
+        optstore = OptionStore(False)
+        optstore.initialize_from_top_level_project_call({key: 'c23'}, {}, {})
+        with self.assertRaises(MesonException):
+            optstore.add_compiler_option('c', key, copy.copy(opt))
+        self.assertNotIn(key, optstore)
+
+        # Resolving again, as done when reconfiguring, does not fail.
+        optstore.initialize_from_top_level_project_call({key: 'c23'}, {}, {})
+        with self.assertRaises(MesonException):
+            optstore.add_compiler_option('c', key, copy.copy(opt))
+
     def test_deprecated_nonstring_value(self):
         # TODO: add a lot more deprecated option tests
         optstore = OptionStore(False)
@@ -506,6 +526,145 @@ class OptionTests(unittest.TestCase):
         optstore.set_option(OptionKey(name), True)
         value = optstore.get_value_for(name)
         self.assertEqual(value, '1')
+
+    def test_project_options_remove(self):
+        """An option that is removed from the option file is dropped from the store."""
+        optstore = OptionStore(False)
+        optstore.initialize_from_top_level_project_call({}, {}, {})
+        removed = OptionKey('removed', subproject='')
+
+        optstore.add_project_option(removed, UserStringOption('removed', 'Going away', 'x'))
+        optstore.update_project_options({}, '')
+        self.assertNotIn(removed, optstore.options)
+        # In a full "meson setup", a -D for the removed option would be caught
+        # by check_unused_options().
+
+    def test_project_options_type_change_deprecated(self):
+        """An option that changes type keeps its old value through the deprecation dictionary."""
+        optstore = OptionStore(False)
+        optstore.initialize_from_top_level_project_call({}, {}, {})
+        feature = OptionKey('feature', subproject='')
+
+        optstore.add_project_option(feature, UserBooleanOption('feature', 'A feature', False))
+        optstore.set_option(feature, True)
+
+        new_feature = UserComboOption('feature', 'A feature', 'auto',
+                                      choices=['enabled', 'disabled', 'auto'],
+                                      deprecated={'true': 'enabled', 'false': 'disabled'})
+        optstore.update_project_options({feature: new_feature}, '')
+        self.assertEqual(optstore.get_value_for(feature), 'enabled')
+
+    def test_project_options_type_change_invalid(self):
+        """An option that changes type takes the new default if its old value
+           is not valid anymore."""
+        optstore = OptionStore(False)
+        optstore.initialize_from_top_level_project_call({}, {}, {})
+        feature = OptionKey('feature', subproject='')
+
+        optstore.add_project_option(feature, UserBooleanOption('feature', 'A feature', False))
+        optstore.set_option(feature, True)
+
+        new_feature = UserComboOption('feature', 'A feature', 'auto',
+                                      choices=['enabled', 'disabled', 'auto'])
+        optstore.update_project_options({feature: new_feature}, '')
+        self.assertEqual(optstore.get_value_for(feature), 'auto')
+
+    def test_project_options_type_change_try(self):
+        """An option that changes type keeps its old value through the deprecation dictionary."""
+        optstore = OptionStore(False)
+        optstore.initialize_from_top_level_project_call({}, {}, {})
+        other = OptionKey('other', subproject='')
+
+        optstore.add_project_option(other, UserStringOption('other', 'Another option', 'old'))
+
+        new_other = UserComboOption('other', 'Another option', 'old',
+                                      choices=['old', 'new'])
+        optstore.update_project_options({other: new_other}, '')
+        self.assertEqual(optstore.get_value_for(other), 'old')
+
+    def test_project_options_type_change_unset(self):
+        """An option that was never set takes the new default when its type changes,
+           even if the old default is still a valid value."""
+        optstore = OptionStore(False)
+        optstore.initialize_from_top_level_project_call({}, {}, {})
+        key = OptionKey('other', subproject='')
+
+        optstore.add_project_option(key, UserStringOption('other', 'Another option', 'old'))
+
+        new_option = UserComboOption('other', 'Another option', 'new', choices=['old', 'new'])
+        optstore.update_project_options({key: new_option}, '')
+        self.assertEqual(optstore.get_value_for(key), 'new')
+
+    def test_project_options_unchanged(self):
+        """The value of an option is kept if its definition is the same."""
+        optstore = OptionStore(False)
+        optstore.initialize_from_top_level_project_call({}, {}, {})
+        key = OptionKey('choice', subproject='')
+
+        optstore.add_project_option(key, UserComboOption('choice', 'An option', 'x', choices=['x', 'y']))
+        optstore.set_option(key, 'y')
+
+        new_option = UserComboOption('choice', 'An option', 'x', choices=['x', 'y'])
+        optstore.update_project_options({key: new_option}, '')
+        self.assertEqual(optstore.get_value_for(key), 'y')
+
+    def test_project_options_remove_configure(self):
+        """A stored value for a removed option does not prevent "meson configure"
+           from setting another option."""
+        optstore = OptionStore(False)
+        removed = OptionKey('removed', subproject='')
+        other = OptionKey('other', subproject='')
+        other_option = UserStringOption('other', 'Another option', 'x')
+
+        removed_option = UserStringOption('removed', 'Going away', 'x')
+        optstore.update_project_options({removed: removed_option, other: other_option}, '')
+        optstore.initialize_from_top_level_project_call({}, {OptionKey('removed'): 'y'}, {})
+
+        optstore.update_project_options({other: other_option}, '')
+        optstore.set_from_configure_command({OptionKey('other'): 'y'})
+        self.assertEqual(optstore.get_value_for(other), 'y')
+
+    def test_project_options_remove_new_value(self):
+        """Setting a removed option is an error, even if the value is the one
+           that is already stored."""
+        for value in ('y', 'z'):
+            with self.subTest(value=value):
+                optstore = OptionStore(False)
+                removed = OptionKey('removed', subproject='')
+
+                removed_option = UserStringOption('removed', 'Going away', 'x')
+                optstore.update_project_options({removed: removed_option}, '')
+                optstore.initialize_from_top_level_project_call({}, {OptionKey('removed'): 'y'}, {})
+
+                optstore.update_project_options({}, '')
+                with self.assertRaisesRegex(MesonException, 'Unknown option: "removed"'):
+                    optstore.set_from_configure_command({OptionKey('removed'): value})
+
+    def test_project_options_changed_yielding(self):
+        """A yielding option keeps following its parent when its choices change,
+           unless it was set explicitly."""
+        optstore = OptionStore(False)
+        optstore.initialize_from_top_level_project_call({}, {}, {})
+        top = OptionKey('choice', subproject='')
+        sub = OptionKey('choice', subproject='sub')
+
+        optstore.add_project_option(top, UserComboOption('choice', 'An option', 'x',
+                                                         choices=['x', 'y', 'z'], yielding=True))
+        optstore.set_option(top, 'y')
+        optstore.add_project_option(sub, UserComboOption('choice', 'An option', 'x',
+                                                         choices=['x', 'y', 'z'], yielding=True))
+        self.assertEqual(optstore.get_value_for(sub), 'y')
+
+        new_sub = UserComboOption('choice', 'An option', 'x',
+                                  choices=['x', 'y', 'z', 'w'], yielding=True)
+        optstore.update_project_options({sub: new_sub}, 'sub')
+        self.assertEqual(optstore.get_value_for(sub), 'y')
+
+        optstore.set_option(sub, 'z')
+        new_sub = UserComboOption('choice', 'An option', 'x',
+                                  choices=['x', 'y', 'z', 'w', 'v'], yielding=True)
+        optstore.update_project_options({sub: new_sub}, 'sub')
+        self.assertEqual(optstore.get_value_for(sub), 'z')
 
     def test_pending_augment_validation(self):
         name = 'b_lto'
