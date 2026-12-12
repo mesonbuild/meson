@@ -76,6 +76,7 @@ else:
 defaults['d'] = ['ldc2', 'ldc', 'gdc', 'dmd']
 defaults['java'] = ['javac']
 defaults['cuda'] = ['nvcc']
+defaults['hip'] = ['amdclang++']
 defaults['rust'] = ['rustc']
 defaults['swift'] = ['swiftc']
 defaults['vala'] = ['valac']
@@ -97,6 +98,7 @@ def compiler_from_language(env: 'Environment', lang: str, for_machine: MachineCh
         'cpp': detect_cpp_compiler,
         'objc': detect_objc_compiler,
         'cuda': detect_cuda_compiler,
+        'hip': detect_hip_compiler,
         'objcpp': detect_objcpp_compiler,
         'java': detect_java_compiler,
         'cs': detect_cs_compiler,
@@ -800,6 +802,43 @@ def detect_cuda_compiler(env: 'Environment', for_machine: MachineChoice) -> Comp
             env.coredata.optstore.set_option(key, cls.to_host_flags_base(val, Phase.LINKER))
         linker = CudaLinker(compiler, env, for_machine, CudaCompiler.LINKER_OPTION_STYLE, [], version=CudaLinker.parse_version())
         return cls(ccache, compiler, version, for_machine, cpp_compiler, env, linker=linker)
+
+    _handle_exceptions(popen_exceptions, compilers)
+
+def detect_hip_compiler(env: 'Environment', for_machine: MachineChoice) -> Compiler:
+    # TODO: How to support AMD as well as Nvidia? A built-in hip_platform option?
+    from .hip import HIPAMDCompiler
+    popen_exceptions: T.Dict[str, T.Union[Exception, str]] = {}
+    compilers, ccache_exe = _get_compilers(env, 'hip', for_machine)
+    ccache = ccache_exe.get_command() if (ccache_exe and ccache_exe.found()) else []
+
+    for compiler in compilers:
+        arg = '--version'
+        try:
+            p, out, err = Popen_safe_logged(compiler + [arg], msg='Detecting compiler via')
+        except OSError as e:
+            popen_exceptions[join_args(compiler + [arg])] = e
+            continue
+
+        # Example amdclang++ printout:
+        #
+        #     AMD clang version 24.0.0git (/srcdest/rocm-llvm d6f6cb691863e9258034ab48c1dfce21689d5606)
+        #     Target: x86_64-pc-linux-gnu
+        #     Thread model: posix
+        #     InstalledDir: /opt/rocm/lib/llvm/bin
+        #
+        if 'AMD clang' not in out:
+            popen_exceptions[join_args(compiler + [arg])] = 'compiler is not an AMD HIP compiler'
+            continue
+
+        version = search_version(out)
+        full_version = out.strip().splitlines()[0]
+        cls = HIPAMDCompiler
+        env.add_lang_args(cls.language, cls, for_machine)
+        defines = _get_clang_compiler_defines(compiler, 'hip')
+        linker = guess_nix_linker(env, compiler, HIPAMDCompiler, version, for_machine)
+        return cls(ccache, compiler, version, for_machine, env,
+                   defines=defines, linker=linker, full_version=full_version)
 
     _handle_exceptions(popen_exceptions, compilers)
 
