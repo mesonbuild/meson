@@ -36,6 +36,15 @@ Find a python installation matching `name_or_path`.
 That argument is optional, if not provided then the returned python
 installation will be the one used to run Meson.
 
+If a `python` entry is defined in the `[binaries]` section of a
+[native or cross file](Machine-files.md), it takes precedence over both
+`name_or_path` and the interpreter used to run Meson:
+
+```ini
+[binaries]
+python = '/path/to/python'
+```
+
 If provided, it can be:
 
 - A simple name, eg `python-2.7`, Meson will look for an external program
