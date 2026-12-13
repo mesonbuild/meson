@@ -10,13 +10,11 @@ tests and so on. All output is in JSON for simple parsing.
 Currently only works for the Ninja backend. Others use generated
 project files and don't need this info."""
 
-from contextlib import redirect_stdout
 import dataclasses
 import itertools
 import json
 import os
 from pathlib import Path, PurePath
-import sys
 import typing as T
 
 from . import build, environment, mesonlib, mlog, options, coredata as cdata
@@ -554,14 +552,15 @@ def run(options: argparse.Namespace) -> int:
     result: T.Union[dict, T.List[T.Any], T.Optional[str]] = None
     results: T.List[T.Tuple[str, T.Union[dict, T.List[T.Any], str]]] = []
 
+    # Make sure that log entries in other parts of meson don't interfere with the JSON output
+    mlog.redirect(True)
+
     # TODO: This if clause is undocumented.
     if os.path.basename(options.builddir) == environment.build_filename:
         sourcedir = '.' if options.builddir == environment.build_filename else options.builddir[:-len(environment.build_filename)]
-        # Make sure that log entries in other parts of meson don't interfere with the JSON output
-        with redirect_stdout(sys.stderr):
-            backend = backends.get_backend_from_name(options.backend)
-            intr = IntrospectionInterpreter(sourcedir, '', backend.name, visitors = [AstIDGenerator(), AstIndentationGenerator(), AstConditionLevel()])
-            intr.analyze()
+        backend = backends.get_backend_from_name(options.backend)
+        intr = IntrospectionInterpreter(sourcedir, '', backend.name, visitors = [AstIDGenerator(), AstIndentationGenerator(), AstConditionLevel()])
+        intr.analyze()
 
         for key, val in INTRO_TYPES.items():
             if (not options.all and not getattr(options, key, False)) or not val.no_bd:
