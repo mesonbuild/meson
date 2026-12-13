@@ -19,7 +19,7 @@ from pathlib import Path, PurePath
 import sys
 import typing as T
 
-from . import build, environment, mesonlib, options, coredata as cdata
+from . import build, environment, mesonlib, mlog, options, coredata as cdata
 from .ast import IntrospectionInterpreter, AstConditionLevel, AstIDGenerator, AstIndentationGenerator, AstJSONPrinter
 from .backend import backends
 from .interpreterbase import UnknownValue
@@ -579,20 +579,20 @@ def run(options: argparse.Namespace) -> int:
         intro_vers = raw.get('introspection', {}).get('version', {}).get('full', '0.0.0')
     except FileNotFoundError:
         if not os.path.isdir(datadir) or not os.path.isdir(infodir):
-            print('Current directory is not a meson build directory.\n'
-                  'Please specify a valid build dir or change the working directory to it.')
+            mlog.error('Current directory is not a meson build directory.\n'
+                       'Please specify a valid build dir or change the working directory to it.')
         else:
-            print('Introspection file {} does not exist.\n'
-                  'It is also possible that the build directory was generated with an old\n'
-                  'meson version. Please regenerate it in this case.'.format(get_info_file(infodir)))
+            mlog.error('Introspection file {} does not exist.\n'
+                       'It is also possible that the build directory was generated with an old\n'
+                       'meson version. Please regenerate it in this case.'.format(get_info_file(infodir)))
         return 1
 
     vers_to_check = get_meson_introspection_required_version()
     for i in vers_to_check:
         if not mesonlib.version_compare(intro_vers, i):
-            print('Introspection version {} is not supported. '
-                  'The required version is: {}'
-                  .format(intro_vers, ' and '.join(vers_to_check)))
+            mlog.error('Introspection version {} is not supported. '
+                       'The required version is: {}'
+                       .format(intro_vers, ' and '.join(vers_to_check)))
             return 1
 
     # Extract introspection information from JSON
@@ -610,7 +610,7 @@ def run(options: argparse.Namespace) -> int:
 
             results += [(i, load_info_file(infodir, i))]
         except FileNotFoundError:
-            print('Introspection file {} does not exist.'.format(get_info_file(infodir, i)))
+            mlog.error('Introspection file {} does not exist.'.format(get_info_file(infodir, i)))
             return 1
 
     return print_results(options, results, indent)
