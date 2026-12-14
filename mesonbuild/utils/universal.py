@@ -161,6 +161,7 @@ __all__ = [
     'replace_if_different',
     'run_once',
     'get_meson_command',
+    'load_introspection',
     'set_meson_command',
     'split_args',
     'stringlistify',
@@ -266,6 +267,25 @@ def get_meson_command() -> ImmutableListProtocol[str]:
     if _meson_command is None:
         raise MesonBugException('Attempting to use meson_command before it is set')
     return _meson_command
+
+
+def load_introspection(build_dir: T.Union[str, 'os.PathLike[str]'], kind: T.Optional[str] = None) -> T.Any:
+    """Load the introspection data of the given kind (e.g. 'targets') from a build directory."""
+    infodir = os.path.join(build_dir, 'meson-info')
+    path = os.path.join(infodir,
+                        'meson-info.json' if not kind else f'intro-{kind}.json')
+    try:
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
+    except FileNotFoundError:
+        datadir = os.path.join(build_dir, 'meson-private')
+        if not os.path.isdir(datadir) or not os.path.isdir(infodir):
+            raise MesonException('Current directory is not a meson build directory.\n'
+                                 'Please specify a valid build dir or change the working directory to it.')
+        else:
+            raise MesonException('Introspection file {} does not exist.\n'
+                                 'It is also possible that the build directory was generated with an old\n'
+                                 'meson version. Please regenerate it in this case.'.format(path))
 
 
 def is_ascii_string(astring: T.Union[str, bytes]) -> bool:
