@@ -21,6 +21,7 @@ from . import build, environment, mesonlib, mlog, options, coredata as cdata
 from .ast import IntrospectionInterpreter, AstConditionLevel, AstIDGenerator, AstIndentationGenerator, AstJSONPrinter
 from .backend import backends
 from .interpreterbase import UnknownValue
+from .mesonlib import load_introspection
 from .options import OptionKey
 
 if T.TYPE_CHECKING:
@@ -492,14 +493,6 @@ def get_infodir(builddir: T.Optional[str] = None) -> str:
         infodir = os.path.join(builddir, infodir)
     return infodir
 
-def get_info_file(infodir: str, kind: T.Optional[str] = None) -> str:
-    return os.path.join(infodir,
-                        'meson-info.json' if not kind else f'intro-{kind}.json')
-
-def load_info_file(infodir: str, kind: T.Optional[str] = None) -> T.Any:
-    with open(get_info_file(infodir, kind), encoding='utf-8') as fp:
-        return json.load(fp)
-
 @dataclasses.dataclass
 class IntroCommand:
     desc: str
@@ -543,11 +536,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
                         help='Always use the new JSON format for multiple entries (even for 0 and 1 introspection commands)')
     parser.add_argument('builddir', nargs='?', default='.', help='The build directory')
 
+
 def run(options: argparse.Namespace) -> int:
-    datadir = 'meson-private'
-    infodir = get_infodir(options.builddir)
-    if options.builddir is not None:
-        datadir = os.path.join(options.builddir, datadir)
     indent = 4 if options.indent else None
     result: T.Union[dict, T.List[T.Any], T.Optional[str]] = None
     results: T.List[T.Tuple[str, T.Union[dict, T.List[T.Any], str]]] = []
@@ -573,18 +563,8 @@ def run(options: argparse.Namespace) -> int:
             results += [(key, val.no_bd(intr))]
         return print_results(options, results, indent)
 
-    try:
-        raw = load_info_file(infodir)
-        intro_vers = raw.get('introspection', {}).get('version', {}).get('full', '0.0.0')
-    except FileNotFoundError:
-        if not os.path.isdir(datadir) or not os.path.isdir(infodir):
-            mlog.error('Current directory is not a meson build directory.\n'
-                       'Please specify a valid build dir or change the working directory to it.')
-        else:
-            mlog.error('Introspection file {} does not exist.\n'
-                       'It is also possible that the build directory was generated with an old\n'
-                       'meson version. Please regenerate it in this case.'.format(get_info_file(infodir)))
-        return 1
+    raw = load_introspection(options.builddir)
+    intro_vers = raw.get('introspection', {}).get('version', {}).get('full', '0.0.0')
 
     vers_to_check = get_meson_introspection_required_version()
     for i in vers_to_check:
@@ -600,17 +580,13 @@ def run(options: argparse.Namespace) -> int:
             continue
         if not options.all and not getattr(options, i, False):
             continue
-        try:
-            if not options.all and i == 'minimum_meson_version':
-                result = load_info_file(infodir, i)
-                if result:
-                    print(result)
-                return 0
+        if not options.all and i == 'minimum_meson_version':
+            result = load_introspection(options.builddir, i)
+            if result:
+                print(result)
+            return 0
 
-            results += [(i, load_info_file(infodir, i))]
-        except FileNotFoundError:
-            mlog.error('Introspection file {} does not exist.'.format(get_info_file(infodir, i)))
-            return 1
+        results += [(i, load_introspection(options.builddir, i))]
 
     return print_results(options, results, indent)
 
