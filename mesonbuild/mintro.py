@@ -7,8 +7,8 @@ from __future__ import annotations
 extract information such as list of targets, files, compiler flags,
 tests and so on. All output is in JSON for simple parsing.
 
-Currently only works for the Ninja backend. Others use generated
-project files and don't need this info."""
+--targets currently only works for the Ninja backend. Others use
+generated project files and don't have this info."""
 
 import dataclasses
 import itertools
