@@ -23,11 +23,11 @@ from ..interpreter.type_checking import (
 )
 from ..interpreterbase import ContainerTypeInfo, FeatureDeprecated, KwargInfo, FeatureNew, TypedArgs
 from ..programs import NonExistingExternalProgram
+from ..dependencies.qt import QtPkgConfigDependency, QmakeQtDependency
 
 if T.TYPE_CHECKING:
     from . import ModuleState
     from ..build import TargetSources
-    from ..dependencies.qt import QtPkgConfigDependency, QmakeQtDependency
     from ..dependencies.base import DependencyObjectKWs
     from ..interpreter import Interpreter
     from ..interpreter import kwargs
@@ -145,6 +145,7 @@ if T.TYPE_CHECKING:
         typeinfo: str
         generate_qmltype: bool
         collected_json: T.Optional[T.Union[File, build.CustomTarget]]
+        foreign_types: T.List[str]
         extra_args: T.List[str]
         method: DependencyMethods
         install: bool
@@ -977,6 +978,10 @@ class QtBaseModule(ExtensionModule):
         if namespace:
             cmd.extend(['--namespace', namespace])
 
+        foreign_types = kwargs['foreign_types']
+        if foreign_types:
+            cmd.append('--foreign-types=' + ','.join(foreign_types))
+
         if kwargs['generate_qmltype']:
             cmd.extend(['--generate-qmltypes', '@OUTPUT1@'])
             if typeinfo == '':
@@ -1000,6 +1005,7 @@ class QtBaseModule(ExtensionModule):
             install=kwargs['install'],
             install_dir=install_dir,
             install_tag=install_tag,
+            depend_files=[File.from_absolute_file(f) for f in foreign_types],
             description=f'Qml type registration for {target_name}',
         )
 
@@ -1137,12 +1143,21 @@ class QtBaseModule(ExtensionModule):
         typeinfo_file: str = ''
         #cmake NO_GENERATE_QMLTYPE disable the whole type registration, not just the .qmltype generation
         if kwargs['generate_qmltype']:
+            # metatypes of the Qt modules, so qmltyperegistrar can resolve Qt
+            # types used by the module (base classes, QML_FOREIGN, ...)
+            foreign_types: T.List[str] = []
+            if collected_json:
+                for dep in kwargs['dependencies']:
+                    if isinstance(dep, (QtPkgConfigDependency, QmakeQtDependency)) and dep.found():
+                        foreign_types.extend(f for f in dep.get_qml_foreign_metatypes() if f not in foreign_types)
+
             qmltyperegistrar_kwargs: GenQmlTypeRegistrarKwArgs = {
                 'target_name': target_name,
                 'import_name': module_name,
                 'major_version': module_version_major,
                 'minor_version': module_version_minor,
                 'collected_json': collected_json,
+                'foreign_types': foreign_types,
                 'namespace': kwargs['namespace'],
                 'generate_qmltype': True,
                 'extra_args': kwargs['qmltyperegistrar_extra_arguments'],
