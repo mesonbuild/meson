@@ -89,6 +89,15 @@ qmlmodule6_static = static_library(
   override_options: 'unity=off',
 )
 
+#C++ type deriving from a Qt type, the Qt metatypes must be passed to
+#qmltyperegistrar so the base class is described in the qmltypes file
+qmlmodule7 = qtmodule.qml_module(
+  'My.Module7',
+  version: '1.0',
+  moc_headers: files('QmlCppForeignBase.hpp'),
+  dependencies: [qtdep],
+)
+
 #qml entry point and qmldir dependecies
 qmlmodule0 = qtmodule.qml_module(
   'My.Module0',
@@ -103,7 +112,7 @@ qmltest = executable(
   'qmlmodule',
   sources : [
     'QmlMain.cpp', qmlmodule0, qmlmodule1, qmlmodule2,
-    qmlmodule3, qmlmodule4, qmlmodule4_res, cpponly_module
+    qmlmodule3, qmlmodule4, qmlmodule4_res, cpponly_module, qmlmodule7
   ],
   link_with : qmlmodule6_static,
   dependencies : qtdep,
@@ -112,4 +121,10 @@ qmltest = executable(
   include_directories: include_directories('subdir'),
   #generated code doesn't support unity build
   override_options: 'unity=off',
+)
+
+py3 = import('python').find_installation()
+test('qmltypes foreign base', py3,
+  args: [files('check_qmltypes.py'),
+         meson.current_build_dir() / 'My_Module7.qmltypes', 'QAbstractListModel'],
 )
