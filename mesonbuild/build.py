@@ -176,6 +176,7 @@ if T.TYPE_CHECKING:
         resources: T.List[str]
         swift_interoperability_mode: Literal['c', 'cpp']
         swift_module_name: str
+        swift_header: T.Optional[str]
         rust_crate_type: RustCrateType
         rust_dependency_map: T.Dict[str, str]
         vala_gir: T.Optional[str]
@@ -1160,8 +1161,10 @@ class BuildTarget(Target, BuildTargetProto):
         self.gnu_symbol_visibility = kwargs.get('gnu_symbol_visibility', '')
         self.rust_dependency_map = kwargs.get('rust_dependency_map', {})
 
-        self.swift_interoperability_mode = kwargs.get('swift_interoperability_mode', 'c')
         self.swift_module_name = kwargs.get('swift_module_name') or self.name
+        self.swift_interoperability_mode = kwargs.get('swift_interoperability_mode', 'c')
+        self.swift_header = kwargs.get('swift_header') or f'{self.swift_module_name}-Swift.h'
+
         self.missing_languages = self.process_compilers()
         self.single_compile_base_args: T.Dict[Compiler, ImmutableListProtocol[str]] = {}
 
@@ -1958,15 +1961,18 @@ class BuildTarget(Target, BuildTargetProto):
     def uses_vala(self) -> bool:
         return 'vala' in self.compilers
 
+    def uses_swift(self) -> bool:
+        return 'swift' in self.compilers
+
     def uses_swift_objc_interop(self) -> bool:
         # At this point, this is only available on Apple platforms, and enabled unconditionally there.
         # In the -- perhaps futile -- hope of this changing in the future, let's handle this one like Swift/C++.
         # (I'll just take a commenter on the Swift forums at their word that you can't build a Swift compiler for
         # Apple platforms with Obj-C disabled, which simplifies the logic quite a bit here for now)
-        return 'swift' in self.compilers and self.environment.machines[self.for_machine].is_darwin()
+        return self.uses_swift() and self.environment.machines[self.for_machine].is_darwin()
 
     def uses_swift_cpp_interop(self) -> bool:
-        return self.swift_interoperability_mode == 'cpp' and 'swift' in self.compilers
+        return self.uses_swift() and self.swift_interoperability_mode == 'cpp'
 
     def get_using_msvc(self) -> bool:
         '''

@@ -539,6 +539,9 @@ class NinjaBackend(backends.Backend):
         self.ninja = NinjaBuild()
         self.ninja_filename = 'build.ninja'
         self.fortran_deps: T.Dict[str, T.Dict[str, File]] = {}
+        # This is not exactly target.uses_swift(), since that can be True when e.g. using Swift as a linker but no
+        # actual Swift code is compiled.
+        self.target_has_swift_compile: T.Dict[str, bool] = {}
         self.all_outputs: T.Set[str] = set()
         self.all_pch: T.Dict[str, T.Set[str]] = defaultdict(set)
         self.all_structured_sources: T.Set[str] = set()
@@ -820,6 +823,9 @@ class NinjaBackend(backends.Backend):
         if target.vala_header:
             vala_header = File.from_built_file(self.get_target_dir(target), target.vala_header)
             header_deps.append(vala_header)
+        if self.target_has_swift_compile[target.get_id()]:
+            swift_header = File.from_built_file(self.get_target_private_dir(target), target.swift_header)
+            header_deps.append(swift_header)
         # Recurse and find generated headers
         for dep in itertools.chain(target.link_targets, target.link_whole_targets):
             if isinstance(dep, (build.StaticLibrary, build.SharedLibrary)):
@@ -1013,10 +1019,9 @@ class NinjaBackend(backends.Backend):
         outname = self.get_target_filename(target)
         obj_list = []
         is_unity = self.is_unity(target)
-        header_deps = []
+        header_deps: list[T.Union[File, str]] = []
         unity_src: list[File] = []
         unity_deps = [] # Generated sources that must be built before compiling a Unity target.
-        header_deps += self.get_generated_headers(target)
 
         if is_unity:
             # Warn about incompatible sources if a unity build is enabled
@@ -1060,23 +1065,18 @@ class NinjaBackend(backends.Backend):
 
         # Swiftc wants a single compiler invocation for all of the source files. Filter out relevant
         # sources here.
-        if 'swift' in target.compilers:
+        self.target_has_swift_compile[target.get_id()] = False
+        if target.uses_swift():
             swiftc = target.compilers['swift']
             swift_generated_sources = [file for file in generated_source_files if swiftc.can_compile(file)]
             generated_source_files[:] = [file for file in generated_source_files if file not in swift_generated_sources]
             swift_sources = {path: file for path, file in target_sources.items() if swiftc.can_compile(file)}
             for path in swift_sources:
                 del target_sources[path]
-            objs, swift_generated_header = self.generate_swift_compile(target, swift_sources, swift_generated_sources, target_sources, generated_source_files)
+            objs = self.generate_swift_compile(target, swift_sources, swift_generated_sources, target_sources, generated_source_files)
             obj_list.extend(objs)
 
-            if swift_generated_header and any(lang in target.compilers for lang in ['c', 'objc', 'cpp', 'objcpp']):
-                header_deps.append(swift_generated_header)
-
-        # For linking with a Swift target in a C-family target, include the Swift target's generated header.
-        if any(lang in target.compilers for lang in ['c', 'objc', 'cpp', 'objcpp']):
-            for header in self.determine_swift_dep_headers(target):
-                header_deps.append(str(header))
+        header_deps += self.get_generated_headers(target)
 
         # These are the generated source files that need to be built for use by
         # this target. We create the Ninja build file elements for this here
@@ -2365,14 +2365,6 @@ class NinjaBackend(backends.Backend):
         return [os.path.join(pd, f'{target.swift_module_name}.{suffix}')
                 for suffix in ['swiftdoc', 'swiftsourceinfo']]
 
-    def swift_generated_header_file_name(self, target: build.BuildTargetProto) -> T.Optional[str]:
-        if not isinstance(target, build.BuildTarget):
-            return None
-        return target.swift_module_name + '-Swift.h'
-
-    def swift_generated_header_path(self, target: build.BuildTargetProto) -> PurePath:
-        return PurePath(self.get_target_private_dir(target)) / self.swift_generated_header_file_name(target)
-
     def determine_swift_dep_modules(self, target: build.BuildTarget) -> T.List[str]:
         result = []
         for l in target.link_targets:
@@ -2381,18 +2373,11 @@ class NinjaBackend(backends.Backend):
                 result.append(self.swift_module_file_name(l))
         return result
 
-    def determine_swift_dep_headers(self, target: build.BuildTarget) -> T.List[PurePath]:
-        result = []
-        for l in target.link_targets:
-            if self.is_swift_target(l):
-                result.append(self.swift_generated_header_path(l))
-        return result
-
     def generate_swift_compile(self, target: build.BuildTarget,
                                swift_sources: T.Mapping[str, File], swift_generated_sources: T.List[File],
-                               sources: T.Mapping[str, File], generated_sources: T.List[File]) -> T.Tuple[T.List[str], T.Optional[File]]:
+                               sources: T.Mapping[str, File], generated_sources: T.List[File]) -> T.List[str]:
         if not swift_sources and not swift_generated_sources:
-            return [], None
+            return []
 
         swiftc = T.cast('SwiftCompiler', target.compilers['swift'])
 
@@ -2489,7 +2474,7 @@ class NinjaBackend(backends.Backend):
         mod_gen_args = [el for el in compile_args if el != '-g']
 
         # Generate the module interface (for now: .swiftmodule and Obj-C header)
-        out_header_name = self.swift_generated_header_file_name(target)
+        out_header_name = target.swift_header
         out_header_rel_path = os.path.join(self.get_target_private_dir(target), out_header_name)
         elem = NinjaBuildElement(self.all_outputs, [out_module_name, out_header_rel_path, *self.swift_module_extra_output_files(target)], interface_rule, abssrc)
         elem.add_dep(in_module_files + rel_generated)
@@ -2500,11 +2485,11 @@ class NinjaBackend(backends.Backend):
         elem.add_item('RUNDIR', rundir)
         self.add_build(elem)
 
-        generated_header = File(True, self.get_target_private_dir(target), out_header_name)
+        self.target_has_swift_compile[target.get_id()] = True
 
         # Introspection information
         self.create_target_source_introspection(target, swiftc, compile_args + header_imports + module_includes, relsrc, rel_generated)
-        return rel_objects, generated_header
+        return rel_objects
 
     def _rsp_options(self, tool: T.Union['Compiler', 'StaticLinker']) -> NinjaRuleArgs:
         """Helper method to get rsp options.
