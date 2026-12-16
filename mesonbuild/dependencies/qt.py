@@ -9,6 +9,7 @@ from __future__ import annotations
 import abc
 import re
 import os
+import shutil
 import typing as T
 
 from .base import DependencyException, DependencyMethods
@@ -117,15 +118,20 @@ class QtExtraFrameworkDependency(ExtraFrameworkDependency):
         return []
 
 
-class _QtBase:
+class _QtBase(metaclass=mesonlib.SimpleABC):
 
     """Mixin class for shared components between PkgConfig and Qmake."""
 
     link_args: T.List[str]
     clib_compiler: T.Union['MissingCompiler', 'Compiler']
     env: 'Environment'
+    bindir: T.Optional[str] = None
     libexecdir: T.Optional[str] = None
     version: str
+
+    # Computed on demand
+    _qt_query: T.Optional[T.Dict[str, str]] = None
+    _qt_query_done: bool = False
 
     def __init__(self, name: str, kwargs: DependencyObjectKWs):
         self.name = name
@@ -183,7 +189,109 @@ class _QtBase:
                 is_debug = True
         return is_debug
 
-class QtPkgConfigDependency(_QtBase, PkgConfigDependency, metaclass=mesonlib.SimpleABC):
+    @abc.abstractmethod
+    def _query_qt_paths(self) -> T.Optional[T.Dict[str, str]]:
+        """Query the Qt installation paths (QT_INSTALL_ARCHDATA, ...).
+
+        Implemented by the subclasses, returns None if not available.
+        """
+
+    def get_qt_query(self) -> T.Optional[T.Dict[str, str]]:
+        """Return the ``qmake -query`` / ``qtpaths --query`` variables.
+
+        This is computed on first use only, as it may require running a
+        program, and cached afterwards.
+        """
+        if not self._qt_query_done:
+            self._qt_query = self._query_qt_paths()
+            self._qt_query_done = True
+        return self._qt_query
+
+    def get_qml_foreign_metatypes(self) -> T.List[str]:
+        """Return the metatypes.json files of the requested Qt modules and of
+        all the Qt modules they depend on.
+
+        These files are passed to qmltyperegistrar with --foreign-types, so
+        that it can resolve types provided by Qt (QQuickItem, QSize, ...).
+        """
+        if self._qml_foreign_metatypes is None:
+            self._qml_foreign_metatypes = self._find_qml_foreign_metatypes()
+        return self._qml_foreign_metatypes
+
+    def _find_qml_foreign_metatypes(self) -> T.List[str]:
+        qvars = self.get_qt_query()
+        if qvars is None:
+            mlog.warning(f'Could not query the {self.qtname} installation paths (qtpaths not found), '
+                         'QML type registration will not have access to the types provided by Qt.',
+                         once=True)
+            return []
+
+        def existing_dirs(keys: T.List[str], subdir: str) -> T.List[str]:
+            dirs: T.List[str] = []
+            for key in keys:
+                if qvars.get(key):
+                    d = os.path.join(qvars[key], subdir)
+                    if d not in dirs and os.path.isdir(d):
+                        dirs.append(d)
+            return dirs
+
+        # target modules first, then the host ones
+        pri_dirs = existing_dirs(['QT_INSTALL_ARCHDATA', 'QT_HOST_DATA'], os.path.join('mkspecs', 'modules'))
+        # QT_INSTALL_LIBS is used by Qt < 6.5
+        metatypes_dirs = existing_dirs(['QT_INSTALL_ARCHDATA', 'QT_INSTALL_LIBS'], 'metatypes')
+
+        # Walk the module dependencies like qmake's qmltypes.prf does.
+        module_names: T.List[str] = []
+        seen: T.Set[str] = set()
+        todo = [m.lower() for m in self.requested_modules]
+        while todo:
+            mod = todo.pop(0)
+            if mod.endswith('_private'):
+                mod = mod[:-len('_private')]
+            if mod in seen:
+                continue
+            seen.add(mod)
+            pri = next((p for p in (os.path.join(d, f'qt_lib_{mod}.pri') for d in pri_dirs)
+                        if os.path.isfile(p)), None)
+            if pri is None:
+                mlog.debug(f'Could not find qt_lib_{mod}.pri, assuming no dependencies')
+                module_names.append(f'{self.qtpkgname}{mod}'.lower())
+                continue
+            module_name, deps = _parse_qt_module_pri(pri, mod)
+            module_names.append((module_name or f'{self.qtpkgname}{mod}').lower())
+            todo.extend(deps)
+
+        # Qt >= 6.10 installs qt6<module>_metatypes.json, older Qt 6 inserts
+        # the CMake build type: qt6<module>_<build_type>_metatypes.json.
+        # Prefer the build type matching ours as qmake does.
+        # theoritically, the android ABI may be part of the name, though this seems to
+        # be only the case with older Qt versions (< 6), qml_modules are only supported
+        # in meson for Qt >= 6.2
+        build_types = ['minsizerel', 'release', 'relwithdebinfo', 'debug']
+        if self._links_with_debug_qt():
+            build_types.reverse()
+        suffixes = ['_metatypes.json'] + [f'_{bt}_metatypes.json' for bt in build_types]
+
+        found: T.List[str] = []
+        missing: T.List[str] = []
+        for name in module_names:
+            path = next((p for p in (os.path.join(d, f'{name}{suffix}')
+                                     for d in metatypes_dirs for suffix in suffixes)
+                         if os.path.isfile(p)), None)
+            if path is None:
+                missing.append(name)
+            else:
+                found.append(path)
+
+        if not found:
+            mlog.warning(f'Could not find any {self.qtname} metatypes file (searched in: {", ".join(metatypes_dirs) or "none"}), '
+                         'QML type registration will not have access to the types provided by Qt.',
+                         once=True)
+        elif missing:
+            mlog.debug(f'No metatypes file found for Qt modules: {", ".join(missing)}')
+        return found
+
+class QtPkgConfigDependency(_QtBase, PkgConfigDependency):
 
     """Specialization of the PkgConfigDependency for Qt."""
 
@@ -271,16 +379,52 @@ class QtPkgConfigDependency(_QtBase, PkgConfigDependency, metaclass=mesonlib.Sim
     def get_private_includes(self, mod_inc_dir: str, module: str) -> T.List[str]:
         pass
 
+    def _query_qt_paths(self) -> T.Optional[T.Dict[str, str]]:
+        # qt .pc files don't provide all informations regarding its installation layout
+        # we try here to extract missing informations from qtpath output
+
+        names = [f'qtpaths{self.qtver}', f'qtpaths-qt{self.qtver}', 'qtpaths']
+        candidates: T.List[str] = []
+        for d in (self.bindir, self.libexecdir):
+            if d:
+                candidates.extend(os.path.join(d, n) for n in names)
+        candidates.extend(names)
+
+        tried: T.Set[str] = set()
+        for candidate in candidates:
+            exe = shutil.which(candidate)
+            if exe is None or exe in tried:
+                continue
+            tried.add(exe)
+            try:
+                p, out, _ = mesonlib.Popen_safe([exe, '--query'])
+            except OSError as e:
+                mlog.debug(f'Could not run {exe}: {e}')
+                continue
+            if p.returncode != 0:
+                continue
+            qvars = _parse_qt_query(out.splitlines())
+
+            # ensure that we are not using an unrelated installation
+            qt_version = qvars.get('QT_VERSION')
+            if qt_version != self.version:
+                mlog.debug(f'Ignoring {exe}: it reports Qt {qt_version}, expected {self.version}')
+                continue
+            mlog.debug(f'Using {exe} to query the Qt installation paths')
+            return qvars
+        return None
+
     def log_info(self) -> str:
         return 'pkg-config'
 
 
-class QmakeQtDependency(_QtBase, ConfigToolDependency, metaclass=mesonlib.SimpleABC):
+class QmakeQtDependency(_QtBase, ConfigToolDependency):
 
     """Find Qt using Qmake as a config-tool."""
 
     version: str
     version_arg = '-v'
+    _qmake_qvars: T.Optional[T.Dict[str, str]] = None
 
     def __init__(self, name: str, env: 'Environment', kwargs: DependencyObjectKWs):
         _QtBase.__init__(self, name, kwargs)
@@ -305,6 +449,7 @@ class QmakeQtDependency(_QtBase, ConfigToolDependency, metaclass=mesonlib.Simple
         # Query library path, header path, and binary path
         stdo = self.get_config_value(['-query'], 'args')
         qvars = _parse_qt_query(stdo)
+        self._qmake_qvars = qvars
         # Qt on macOS uses a framework, but Qt for iOS/tvOS does not
         xspec = qvars.get('QMAKE_XSPEC', '')
         if self.env.machines.host.is_darwin() and not any(s in xspec for s in ['ios', 'tvos']):
@@ -365,6 +510,9 @@ class QmakeQtDependency(_QtBase, ConfigToolDependency, metaclass=mesonlib.Simple
 
     def get_variable_args(self, variable_name: str) -> T.List[str]:
         return ['-query', f'{variable_name}']
+
+    def _query_qt_paths(self) -> T.Optional[T.Dict[str, str]]:
+        return self._qmake_qvars
 
     @abc.abstractmethod
     def get_private_includes(self, mod_inc_dir: str, module: str) -> T.List[str]:
