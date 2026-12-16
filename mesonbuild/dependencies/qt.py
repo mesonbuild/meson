@@ -73,6 +73,31 @@ def _parse_qt_query(lines: T.Iterable[str]) -> T.Dict[str, str]:
     return qvars
 
 
+def _parse_qt_module_pri(path: str, module: str) -> T.Tuple[T.Optional[str], T.List[str]]:
+    """Read a mkspecs/modules/qt_lib_<module>.pri file.
+
+    Returns the value of ``QT.<module>.module`` (e.g. ``Qt6Quick``) and the
+    modules listed in ``QT.<module>.depends`` and ``QT.<module>.run_depends``.
+
+    note that CMake and QMake slightly disagree on this, qmake uses both
+    ``depends`` and ``run_depends`` while cmake uses the equivalent of
+    ``depends``. We follow CMake policy here
+    """
+    module_name: T.Optional[str] = None
+    deps: T.List[str] = []
+    with open(path, encoding='utf-8') as f:
+        for line in f:
+            key, sep, value = line.partition('=')
+            if not sep:
+                continue
+            key = key.strip()
+            if key == f'QT.{module}.module':
+                module_name = value.strip() or None
+            elif key == f'QT.{module}.depends':
+                deps.extend(value.split())
+    return module_name, deps
+
+
 def _get_modules_lib_suffix(version: str, info: 'MachineInfo', is_debug: bool) -> str:
     """Get the module suffix based on platform and debug type."""
     suffix = ''
@@ -132,6 +157,7 @@ class _QtBase(metaclass=mesonlib.SimpleABC):
     # Computed on demand
     _qt_query: T.Optional[T.Dict[str, str]] = None
     _qt_query_done: bool = False
+    _qml_foreign_metatypes: T.Optional[T.List[str]] = None
 
     def __init__(self, name: str, kwargs: DependencyObjectKWs):
         self.name = name
