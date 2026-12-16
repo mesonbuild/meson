@@ -174,6 +174,15 @@ class _QtBase:
         is_debug = self.env.coredata.optstore.get_value_for('debug')
         return ['-DQT_DEBUG' if is_debug else '-DQT_NO_DEBUG']
 
+    def _links_with_debug_qt(self) -> bool:
+        # Use the buildtype by default, but look at the b_vscrt option if the
+        # compiler supports it.
+        is_debug = self.env.coredata.optstore.get_value_for('buildtype') == 'debug'
+        if OptionKey('b_vscrt') in self.env.coredata.optstore:
+            if self.env.coredata.optstore.get_value_for('b_vscrt') in {'mdd', 'mtd'}:
+                is_debug = True
+        return is_debug
+
 class QtPkgConfigDependency(_QtBase, PkgConfigDependency, metaclass=mesonlib.SimpleABC):
 
     """Specialization of the PkgConfigDependency for Qt."""
@@ -312,12 +321,7 @@ class QmakeQtDependency(_QtBase, ConfigToolDependency, metaclass=mesonlib.Simple
         self.bindir = get_qmake_host_bins(qvars)
         self.libexecdir = get_qmake_host_libexecs(qvars)
 
-        # Use the buildtype by default, but look at the b_vscrt option if the
-        # compiler supports it.
-        is_debug = self.env.coredata.optstore.get_value_for('buildtype') == 'debug'
-        if OptionKey('b_vscrt') in self.env.coredata.optstore:
-            if self.env.coredata.optstore.get_value_for('b_vscrt') in {'mdd', 'mtd'}:
-                is_debug = True
+        is_debug = self._links_with_debug_qt()
         modules_lib_suffix = _get_modules_lib_suffix(self.version, self.env.machines[self.for_machine], is_debug)
 
         for module in self.requested_modules:
