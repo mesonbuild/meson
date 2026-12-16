@@ -60,6 +60,18 @@ def get_qmake_host_libexecs(qvars: T.Dict[str, str]) -> T.Optional[str]:
     return qvars.get('QT_INSTALL_LIBEXECS')
 
 
+def _parse_qt_query(lines: T.Iterable[str]) -> T.Dict[str, str]:
+    """Parse the ``KEY:value`` output of ``qmake -query`` or ``qtpaths --query``."""
+    qvars: T.Dict[str, str] = {}
+    for line in lines:
+        line = line.strip()
+        if not line or ':' not in line:
+            continue
+        k, v = line.split(':', 1)
+        qvars[k] = v
+    return qvars
+
+
 def _get_modules_lib_suffix(version: str, info: 'MachineInfo', is_debug: bool) -> str:
     """Get the module suffix based on platform and debug type."""
     suffix = ''
@@ -283,13 +295,7 @@ class QmakeQtDependency(_QtBase, ConfigToolDependency, metaclass=mesonlib.Simple
 
         # Query library path, header path, and binary path
         stdo = self.get_config_value(['-query'], 'args')
-        qvars: T.Dict[str, str] = {}
-        for line in stdo:
-            line = line.strip()
-            if line == '':
-                continue
-            k, v = line.split(':', 1)
-            qvars[k] = v
+        qvars = _parse_qt_query(stdo)
         # Qt on macOS uses a framework, but Qt for iOS/tvOS does not
         xspec = qvars.get('QMAKE_XSPEC', '')
         if self.env.machines.host.is_darwin() and not any(s in xspec for s in ['ios', 'tvos']):
