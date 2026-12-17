@@ -81,6 +81,12 @@ class CudaDependency(SystemDependency):
             self.incdir = os.path.join(self.cuda_path, self.target_path, 'include')
             self.compile_args += [f'-I{self.incdir}']
 
+            if mesonlib.version_compare(self.version, '>=13.0'):
+                # CUDA 13 moved CCCL (Thrust, CUB, libcu++) into include/cccl, which nvcc
+                # adds implicitly as a system include but host compilers don't know about
+                # https://nvidia.github.io/cccl/unstable/cccl/3.0_migration_guide.html
+                self.compile_args += ['-isystem' + os.path.join(self.incdir, 'cccl')]
+
         # Some modules also introduce extra include paths that are required
         for module in self.requested_modules:
             for extra_incdir in EXTRA_SEARCH_PATHS.get(module, {}).get('incdir', []):
