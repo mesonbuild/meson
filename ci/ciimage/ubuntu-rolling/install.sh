@@ -61,9 +61,8 @@ eatmydata apt-get -y install --no-install-recommends wine  # Wine is special
 # sanity check failures.
 WINEDEBUG=-all wine wineboot --init
 
-# HACK: build hotdoc from git repo since current sdist is broken on modern compilers
-# change back to 'hotdoc' once it's fixed
-install_python_packages git+https://github.com/hotdoc/hotdoc
+# HACK: see common.sh for why hotdoc is built with npm scripts disabled.
+npm_config_ignore_scripts=true install_python_packages $HOTDOC
 
 # Lower ulimit before running dub, otherwise there's a very high chance it will OOM.
 # See: https://github.com/dlang/phobos/pull/9048 and https://github.com/dlang/phobos/pull/8990
