@@ -1,4 +1,5 @@
 #include <cuda_runtime.h>
+#include <cuda/std/version>  // CCCL header, lives in include/cccl since CUDA 13
 #include <iostream>
 
 int cuda_devices(void) {
