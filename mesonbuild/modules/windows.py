@@ -197,7 +197,7 @@ class WindowsModule(ExtensionModule):
                                 '--cl', compiler_exe,
                                 *(f'--Xarg={x}' for x in compiler_args)])
 
-                if compiler.id in {'msvc', 'clang-cl', 'intel-cl'}:
+                if compiler.get_argument_syntax() == 'msvc':
                     depfile_type = 'msvc'
                     command.extend(['--Xarg=/showIncludes',
                                     '--Xarg=/EP',

@@ -1349,7 +1349,7 @@ class CLikeCompiler(Compiler):
         return self._has_multi_arguments(args, 'extern int i;\nint i;\n')
 
     def _has_multi_link_arguments(self, args: T.List[str], code: str) -> T.Tuple[bool, bool]:
-        args = self.linker.fatal_warnings() + args
+        args = self.get_linker_fatal_warnings() + args
         args = self.linker_to_compiler_args(args)
         return self.has_arguments(args, code, mode=CompileCheckMode.LINK)
 

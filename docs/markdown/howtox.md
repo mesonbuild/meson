@@ -41,7 +41,9 @@ directly (when using MSVC or compilers that act like it, including
 Clang-Cl). With the former `c_ld` or `CC_LD` should be the value to
 pass to the compiler's special argument (such as `-fuse-ld` with clang
 and gcc), with the latter it should be an executable, such as
-`lld-link.exe`.
+`lld-link.exe`. The exception is clang-cl and icx with `<lang>_ld` set
+to the compiler itself, see
+[below](#linking-through-clang-cl-or-icx).
 
 *NOTE* In Meson 0.53.0 the `ld` entry in the cross/native file and the
 `LD` environment variable were used, this resulted in a large number
@@ -68,6 +70,40 @@ c_ld = 'lld'
 
 There is a table of all environment variables supported
 [Here](Reference-tables.md#compiler-and-linker-selection-variables)
+
+### Linking through clang-cl or icx
+
+*New in 1.14.0*
+
+With clang-cl and icx, Meson normally invokes the linker (`link.exe` or
+`lld-link`) directly. Some features need the compiler driver to do the
+linking instead, such as SYCL offload (`-fsycl`) with icx or
+AddressSanitizer with clang-cl. To do so, set `<lang>_ld` to the
+compiler itself:
+
+```ini
+[binaries]
+cpp = 'icx'
+cpp_ld = 'icx'
+
+[built-in options]
+cpp_args = ['-fsycl']
+cpp_link_args = ['-fsycl']
+```
+
+`cpp = 'icx-cl'` with `cpp_ld = 'icx'` works as well.
+
+In this mode:
+
+- MSVC linker flags in `<lang>_link_args` and in the `link_args` of
+  build targets must be written as `-Xlinker /OPT:REF` instead of
+  `/OPT:REF`, so that the driver passes them to the linker. Meson
+  converts `-L` and `/LIBPATH:` itself;
+- clang-cl links with `link.exe` instead of `lld-link`; add
+  `-fuse-ld=lld-link` to `<lang>_link_args` to keep `lld-link`;
+- with `b_sanitize=address`, clang-cl does not accept the debug CRT
+  `/MDd`, which the default `b_vscrt=from_buildtype` selects for
+  `buildtype=debug`. Use `b_vscrt=md` or `b_vscrt=mt` instead.
 
 
 ## Set default C/C++ language version
