@@ -29,9 +29,8 @@ zypper --non-interactive update
 
 # Install deps
 zypper install -y "${pkgs[@]}"
-# HACK: build hotdoc from git repo since current sdist is broken on modern compilers
-# change back to 'hotdoc' once it's fixed
-install_python_packages git+https://github.com/hotdoc/hotdoc
+# HACK: see common.sh for why hotdoc is built with npm scripts disabled.
+npm_config_ignore_scripts=true install_python_packages $HOTDOC
 
 # HACK: uninstall npm after building hotdoc, remove when we remove npm
 zypper remove -y -u npm

@@ -46,7 +46,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get -y install python3-pip ninja-build libjson-glib-dev
-          pip install hotdoc chevron strictyaml aiohttp
+          # HACK: see ci/ciimage/common.sh for why hotdoc is built from git with npm scripts
+          # disabled.
+          npm_config_ignore_scripts=true pip install \
+            git+https://github.com/hotdoc/hotdoc chevron strictyaml aiohttp
 
       - uses: actions/cache/save@v4
         with:

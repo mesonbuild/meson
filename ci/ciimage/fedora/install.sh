@@ -26,9 +26,8 @@ dnf -y upgrade
 
 # Install deps
 dnf -y install "${pkgs[@]}"
-# HACK: build hotdoc from git repo since current sdist is broken on modern compilers
-# change back to 'hotdoc' once it's fixed
-install_python_packages git+https://github.com/hotdoc/hotdoc
+# HACK: see common.sh for why hotdoc is built with npm scripts disabled.
+npm_config_ignore_scripts=true install_python_packages $HOTDOC
 
 # HACK: uninstall npm after building hotdoc, remove when we remove npm
 dnf -y remove nodejs-npm
