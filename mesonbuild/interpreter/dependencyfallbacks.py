@@ -222,6 +222,15 @@ class DependencyFallbacksHolder(MesonInterpreterObject):
 
         info: mlog.TV_LoggableList = [mlog.blue('(cached)')]
         override = self.build.dependency_overrides[self.for_machine].get(identifier)
+        if not override:
+            # meson.override_dependency() only accepts 'native' and 'static', so
+            # lookup kwargs like 'components' or 'cmake_module_path' must not
+            # prevent matching an explicit override.
+            override_id = dependencies.get_dep_identifier(
+                name, {'native': self.for_machine, 'static': kwargs.get('static')})
+            candidate = self.build.dependency_overrides[self.for_machine].get(override_id)
+            if candidate and candidate.explicit:
+                override = candidate
         if override:
             if override.explicit:
                 info = [mlog.blue('(overridden)')]
