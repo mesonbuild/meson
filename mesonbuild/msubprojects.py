@@ -16,14 +16,14 @@ import zipfile
 
 from . import mlog
 from .ast import IntrospectionInterpreter
-from .mesonlib import as_posix, quiet_git, GitException, Popen_safe, MesonException, windows_proof_rmtree
+from .mesonlib import as_posix, quiet_git, GitException, Popen_safe, MesonException, windows_proof_rmtree, get_subproject_dir
 from .wrap.wrap import (Resolver, WrapException, WrapType,
-                        parse_patch_url, update_wrap_file, get_releases)
+                        parse_patch_url, update_wrap_file, get_releases, get_host_from_package_def, get_hosts)
 
 if T.TYPE_CHECKING:
-    from typing_extensions import Protocol
+    from typing_extensions import Protocol, TypeAlias
 
-    from .wrap.wrap import PackageDefinition
+    from .wrap.wrap import WrapPackageDefinition
 
     SubParsers = argparse._SubParsersAction[argparse.ArgumentParser]
 
@@ -39,9 +39,16 @@ if T.TYPE_CHECKING:
         rebase: bool
         reset: bool
 
+    # TODO: discuss the usage of $meta and $schema in releases.json
+    # I locally add it and before deploying remove it, but should we just ignore those values when seeing them?
+    # and in wrapdb check for valid keys only (as i do already in my custom fork)
+    ReleasesV1 = T.Dict[str, T.Any]
+
+    ReleasesV2: TypeAlias = T.Dict[str, ReleasesV1]
+
     class UpdateWrapDBArguments(Arguments):
         force: bool
-        releases: T.Dict[str, T.Any]
+        releases: ReleasesV2
 
     class CheckoutArguments(Arguments):
         b: bool
@@ -115,7 +122,7 @@ class Logger:
 class Runner:
     logger: Logger
     r: InitVar[Resolver]
-    wrap: PackageDefinition
+    wrap: WrapPackageDefinition
     repo_dir: str
     options: 'Arguments'
 
@@ -143,17 +150,44 @@ class Runner:
 
     @staticmethod
     def pre_update_wrapdb(options: 'UpdateWrapDBArguments') -> None:
-        options.releases = get_releases(options.allow_insecure)
+        subproject_dir_name = get_subproject_dir()
+        if subproject_dir_name is None or not os.path.isdir(subproject_dir_name):
+            raise SystemExit(
+                'Subprojects dir not found. Run this script in your source root directory.'
+            )
+
+        wrapdb_hosts = get_hosts(subproject_dir_name)
+
+        options.releases = {
+            wrapdb_host: get_releases(options.allow_insecure, wrapdb_host)
+            for wrapdb_host in wrapdb_hosts
+        }
 
     def update_wrapdb(self) -> bool:
-        self.log(f'Checking latest WrapDB version for {self.wrap.name}...')
+        self.log(
+            f'{mlog.bold("Checking latest WrapDB version for")} {mlog.cyan(self.wrap.name)}...'
+        )
         options = T.cast('UpdateWrapDBArguments', self.options)
 
-        # Check if this wrap is in WrapDB
-        info = options.releases.get(self.wrap.name)
-        if not info:
-            self.log('  -> Wrap not found in wrapdb')
+        wrapdb_host = get_host_from_package_def(self.wrap)
+        if not wrapdb_host:
+            self.log(f'  -> {mlog.red("Wrap not found in any wrapdb")}')
             return True
+
+        # Check if this wrap is in WrapDB
+        host_info = options.releases.get(wrapdb_host)
+        if not host_info:
+            self.log(f'  -> {mlog.red("Wrap not found in any wrapdb")}')
+            return True
+
+        info = host_info.get(self.wrap.name)
+        if not info:
+            self.log(
+                f'  -> {mlog.red("Wrap not found in the wrapdb it was originally from")}: {mlog.purple(wrapdb_host)}'
+            )
+            return True
+
+        allowed_wrapdb_hosts: set[str] = {wrapdb_host}
 
         # Determine current version
         try:
@@ -161,7 +195,10 @@ class Runner:
             branch, revision = wrapdb_version.split('-', 1)
         except ValueError:
             if not options.force:
-                self.log('  ->', mlog.red('Malformed wrapdb_version field, use --force to update anyway'))
+                self.log(
+                    '  ->',
+                    mlog.red('Malformed wrapdb_version field, use --force to update anyway'),
+                )
                 return False
             branch = revision = None
         except WrapException:
@@ -169,10 +206,15 @@ class Runner:
             # This won't work for projects that have upstream Meson support.
             try:
                 patch_url = self.wrap.get('patch_url')
-                branch, revision = parse_patch_url(patch_url)
+                branch, revision = parse_patch_url(patch_url, allowed_wrapdb_hosts)
             except WrapException:
                 if not options.force:
-                    self.log('  ->', mlog.red('Could not determine current version, use --force to update anyway'))
+                    self.log(
+                        '  ->',
+                        mlog.red(
+                            'Could not determine current version, use --force to update anyway'
+                        ),
+                    )
                     return False
                 branch = revision = None
 
@@ -183,12 +225,21 @@ class Runner:
             filename = self.wrap.original_filename
             if not filename:
                 filename = os.path.join(self.wrap.subprojects_dir, f'{self.wrap.name}.wrap')
-            update_wrap_file(filename, self.wrap.name,
-                             new_branch, new_revision,
-                             options.allow_insecure)
-            self.log('  -> New version downloaded:', mlog.blue(latest_version))
+            update_wrap_file(
+                filename,
+                self.wrap.name,
+                new_branch,
+                new_revision,
+                options.allow_insecure,
+                wrapdb_host,
+            )
+            self.log('  ->', mlog.green('New version downloaded:'), mlog.blue(latest_version))
         else:
-            self.log('  -> Already at latest version:', mlog.blue(latest_version))
+            self.log(
+                '  ->',
+                mlog.green('Already at latest version:'),
+                mlog.blue(latest_version),
+            )
 
         return True
 

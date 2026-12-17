@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from .. import mlog
 import contextlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import urllib.request
 import urllib.error
 import urllib.parse
@@ -40,11 +40,71 @@ from .. import mesonlib
 
 if T.TYPE_CHECKING:
     import http.client
-    from typing_extensions import Literal
+    from typing_extensions import Literal, TypedDict, TypeAlias
 
     from ..cargo.manifest import CargoLock
 
     Method = Literal['meson', 'cmake', 'cargo']
+
+    WrapDBV1: TypeAlias = T.Dict[str, T.Any]
+
+    # NOTE: this is a wrapper with an object with just one key, so that it is extensible, if we need some settings in the stored json, we can extend this easily and make an absent key resolve to a default value, so this format doesn't need another change with new requirements
+    WrapDBV2Entry = TypedDict(
+        'WrapDBV2Entry',
+        {'entry': WrapDBV1},
+    )
+
+    WrapDBV2Entries: TypeAlias = T.Dict[str, WrapDBV2Entry]
+
+    WrapDBV2 = TypedDict(
+        'WrapDBV2',
+        {'version': Literal['2'], 'hosts': WrapDBV2Entries},
+    )
+
+    WrapDBType: TypeAlias = T.Union['WrapDBV1', 'WrapDBV2']
+
+    WrapDBDepsV1Content = str
+
+    WrapDBDepsV1 = T.Dict[str, WrapDBDepsV1Content]
+
+    WrapDBDepsV2Entry = TypedDict(
+        'WrapDBDepsV2Entry', {'host': T.Optional[str], 'name': WrapDBDepsV1Content}
+    )
+
+    WrapDBDepsV2Entries: TypeAlias = T.Dict[str, WrapDBDepsV2Entry]
+
+    WrapDBDepsV2 = TypedDict(
+        'WrapDBDepsV2',
+        {'version': Literal['2'], 'entries': WrapDBDepsV2Entries},
+    )
+
+    WrapDBProgramsV1 = T.Dict[str, SubProject]
+
+    WrapDBProgramsV2Entry = TypedDict(
+        'WrapDBProgramsV2Entry',
+        {'host': T.Optional[str], 'subproject': SubProject},
+    )
+
+    WrapDBProgramsV2Entries: TypeAlias = T.Dict[str, WrapDBProgramsV2Entry]
+
+    WrapDBProgramsV2 = TypedDict(
+        'WrapDBProgramsV2',
+        {'version': Literal['2'], 'entries': WrapDBProgramsV2Entries},
+    )
+
+    # NOTE: this is a wrapper with an object with just one key, so that it is extensible, if we need some settings in the stored json, we can extend this easily and make an absent key resolve to a default value, so this format doesn't need another change with new requirements
+    WrapDBHost = TypedDict(
+        'WrapDBHost',
+        {'host': str},
+    )
+
+    WrapDBHostType = list[WrapDBHost]
+
+    WrapHostLookupState = TypedDict(
+        'WrapHostLookupState',
+        {'deps': WrapDBDepsV2Entries, 'programs': WrapDBProgramsV2Entries},
+    )
+
 
 try:
     # Importing is just done to check if SSL exists, so all warnings
@@ -55,7 +115,15 @@ except ImportError:
     has_ssl = False
 
 REQ_TIMEOUT = 30.0
-WHITELIST_SUBDOMAIN = 'wrapdb.mesonbuild.com'
+DEFAULT_WRAPDB_HOST = 'wrapdb.mesonbuild.com'
+
+
+def get_valid_whitelist_subdomains(wrapdb_hosts: set[str]) -> set[str]:
+    subdomains: set[str] = {DEFAULT_WRAPDB_HOST}
+    subdomains.update(wrapdb_hosts)
+
+    return subdomains
+
 
 if sys.version_info >= (3, 14):
     import tarfile
@@ -101,18 +169,21 @@ def ssl_truststore() -> T.Optional[ssl.SSLContext]:
     else:
         return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 
-def whitelist_wrapdb(urlstr: str) -> urllib.parse.ParseResult:
+def whitelist_wrapdb(urlstr: str, allowed_wrapdb_hosts: set[str]) -> urllib.parse.ParseResult:
     """ raises WrapException if not whitelisted subdomain """
     url = urllib.parse.urlparse(urlstr)
     if not url.hostname:
         raise WrapException(f'{urlstr} is not a valid URL')
-    if not url.hostname.endswith(WHITELIST_SUBDOMAIN):
+
+    whitelist_subdomains = get_valid_whitelist_subdomains(allowed_wrapdb_hosts)
+
+    if not any(url.hostname.endswith(s) for s in whitelist_subdomains):
         raise WrapException(f'{urlstr} is not a whitelisted WrapDB URL')
     if has_ssl and not url.scheme == 'https':
         raise WrapException(f'WrapDB did not have expected SSL https url, instead got {urlstr}')
     return url
 
-def open_wrapdburl(urlstring: str, allow_insecure: bool = False, have_opt: bool = False, allow_compression: bool = False) -> http.client.HTTPResponse:
+def open_wrapdburl(urlstring: str, allowed_wrapdb_hosts: set[str], allow_insecure: bool = False, have_opt: bool = False, allow_compression: bool = False) -> http.client.HTTPResponse:
     if have_opt:
         insecure_msg = '\n\n    To allow connecting anyway, pass `--allow-insecure`.'
     else:
@@ -125,7 +196,7 @@ def open_wrapdburl(urlstring: str, allow_insecure: bool = False, have_opt: bool 
         req = urllib.request.Request(urllib.parse.urlunparse(url), headers=headers)
         return T.cast('http.client.HTTPResponse', urllib.request.urlopen(req, timeout=REQ_TIMEOUT, context=ssl_truststore()))
 
-    url = whitelist_wrapdb(urlstring)
+    url = whitelist_wrapdb(urlstring, allowed_wrapdb_hosts)
     if has_ssl:
         try:
             return do_urlopen(url)
@@ -162,24 +233,144 @@ def read_and_decompress(resp: http.client.HTTPResponse) -> bytes:
     else:
         return data
 
-def get_releases_data(allow_insecure: bool) -> bytes:
-    url = open_wrapdburl('https://wrapdb.mesonbuild.com/v2/releases.json', allow_insecure, True, True)
+def get_releases_data(allow_insecure: bool, wrapdb_host: str) -> bytes:
+    url = open_wrapdburl(f'https://{wrapdb_host}/v2/releases.json', {wrapdb_host}, allow_insecure, True, True)
     return read_and_decompress(url)
 
 @lru_cache(maxsize=None)
-def get_releases(allow_insecure: bool) -> T.Dict[str, T.Any]:
-    data = get_releases_data(allow_insecure)
-    return T.cast('T.Dict[str, T.Any]', json.loads(data.decode()))
+def get_releases(allow_insecure: bool, wrapdb_host: str) -> WrapDBV1:
+    data = get_releases_data(allow_insecure, wrapdb_host)
+    return T.cast('WrapDBV1', json.loads(data.decode()))
 
-def update_wrap_file(wrapfile: str, name: str, new_version: str, new_revision: str, allow_insecure: bool) -> None:
-    url = open_wrapdburl(f'https://wrapdb.mesonbuild.com/v2/{name}_{new_version}-{new_revision}/{name}.wrap',
-                         allow_insecure, True, True)
+
+def get_hosts(subproject_dir_name: str) -> set[str]:
+    hosts: set[str] = {DEFAULT_WRAPDB_HOST}
+
+    try:
+        with Path(subproject_dir_name, 'wrapdb_hosts.json').open('r', encoding='utf-8') as f:
+            wrapdb_hosts = T.cast('WrapDBHostType', json.load(f))
+            for wrapdb_host in wrapdb_hosts:
+                hosts.add(wrapdb_host['host'])
+    except FileNotFoundError:
+        pass
+
+    return hosts
+
+
+def create_wrapdb_host_lookup_state(
+    allow_insecure: bool,
+    wrapdb_info: T.Optional[WrapDBV2Entries] = None,
+) -> WrapHostLookupState:
+    # use the wrapdb.json file if available, if not we could create it in memory and use that, this doesn't need to be up to date, as we just need the host, not the version
+
+    subproject_dir_name = mesonlib.get_subproject_dir()
+    if subproject_dir_name is None:
+        raise SystemExit('Subproject dir not found. Run this script in your source root directory.')
+
+    wrapdb: T.Optional[WrapDBV2Entries] = wrapdb_info
+    if wrapdb is None:
+        raw_wrapdb = load_wrapdb_json(subproject_dir_name)
+        wrapdb = None if raw_wrapdb is None else raw_wrapdb['hosts']
+
+    if wrapdb is None:
+        wrapdb = {}
+        wrapdb_hosts_raw = get_hosts(subproject_dir_name)
+
+        for wrapdb_host in wrapdb_hosts_raw:
+            data = get_releases_data(allow_insecure, wrapdb_host)
+            wrapdb[wrapdb_host] = {'entry': T.cast('WrapDBV1', json.loads(data))}
+    else:
+        # check if we have a hosts file, if we have on check that all hosts are in the wrapdb.json file (Don't update it, just fetch the new ones)
+        wrapdb_hosts: WrapDBHostType
+        try:
+            with Path(subproject_dir_name, 'wrapdb_hosts.json').open('r', encoding='utf-8') as f:
+                wrapdb_hosts = T.cast('WrapDBHostType', json.load(f))
+        except FileNotFoundError:
+            wrapdb_hosts = []
+
+        for wrapdb_host in wrapdb_hosts:
+            data = get_releases_data(allow_insecure, wrapdb_host['host'])
+
+            if wrapdb.get(wrapdb_host['host'], None) is None:
+                wrapdb[wrapdb_host['host']] = {'entry': T.cast('WrapDBV1', json.loads(data))}
+
+    wrapdb_deps, wrapdb_programs = split_wrapdb_json(wrapdb)
+
+    return {'deps': wrapdb_deps, 'programs': wrapdb_programs}
+
+
+def get_wrapdb_host_for_name(state: WrapHostLookupState, name: str) -> T.Optional[str]:
+    dep = state['deps'].get(name, None)
+
+    if dep is not None:
+        return dep['host']
+
+    program = state['programs'].get(name, None)
+
+    if program is not None:
+        return program['host']
+
+    return None
+
+
+def validate_wrapdb_host(allow_insecure: bool, wrapdb_host: str) -> T.Optional[Exception]:
+    # try to get the releases, if that fails this is an error
+    try:
+        get_releases(allow_insecure, wrapdb_host)
+        return None
+    except Exception as e:
+        return e
+
+
+def update_hosts(allow_insecure: bool, subproject_dir_name: str, new_hosts: list[str]) -> int:
+    failed = 0
+
+    wrapdb_hosts: WrapDBHostType
+    try:
+        with Path(subproject_dir_name, 'wrapdb_hosts.json').open('r', encoding='utf-8') as f:
+            wrapdb_hosts = T.cast('WrapDBHostType', json.load(f))
+
+    except FileNotFoundError:
+        wrapdb_hosts = []
+
+    hosts: set[str] = {DEFAULT_WRAPDB_HOST}
+    hosts.update([h['host'] for h in wrapdb_hosts])
+
+    for new_host in new_hosts:
+        host_result = validate_wrapdb_host(allow_insecure, new_host)
+        if host_result is not None:
+            failed += 1
+            mlog.warning(
+                f'Tried to add the wrapdb host to wrapdb_hosts.json but got error: {host_result!s}',
+                fatal=False,
+            )
+        else:
+            hosts.add(new_host)
+
+    final_hosts: WrapDBHostType = [{'host': h} for h in hosts]
+
+    with Path(subproject_dir_name, 'wrapdb_hosts.json').open('w', encoding='utf-8') as f:
+        json.dump(final_hosts, f)
+
+    return failed
+
+
+def update_wrap_file(
+    wrapfile: str,
+    name: str,
+    new_version: str,
+    new_revision: str,
+    allow_insecure: bool,
+    wrapdb_host: str,
+) -> None:
+    url = open_wrapdburl(f'https://{wrapdb_host}/v2/{name}_{new_version}-{new_revision}/{name}.wrap', {wrapdb_host}, allow_insecure, True, True)
     with open(wrapfile, 'wb') as f:
         f.write(read_and_decompress(url))
 
-def parse_patch_url(patch_url: str) -> T.Tuple[str, str]:
+def parse_patch_url(patch_url: str, allowed_wrapdb_hosts: set[str]) -> T.Tuple[str, str]:
     u = urllib.parse.urlparse(patch_url)
-    if u.netloc != 'wrapdb.mesonbuild.com':
+    whitelist_subdomains = get_valid_whitelist_subdomains(allowed_wrapdb_hosts)
+    if u.netloc not in whitelist_subdomains:
         raise WrapException(f'URL {patch_url} does not seems to be a wrapdb patch')
     arr = u.path.strip('/').split('/')
     if arr[0] == 'v1':
@@ -360,6 +551,71 @@ class PackageDefinition:
     def add_provided_dep(self, name: str) -> None:
         self.provided_deps[name] = None
 
+class PackageDefinitionWithHost(PackageDefinition):
+    def __init__(
+        self,
+        name: SubProject,
+        subprojects_dir: str,
+        wrapdb_host: str,
+        type_: T.Optional[WrapType] = None,
+        values: T.Optional[T.Dict[str, str]] = None,
+    ) -> None:
+        super().__init__(name, subprojects_dir, type_, values)
+        self.host = wrapdb_host
+
+    @staticmethod
+    def from_base(base: PackageDefinition, wrapdb_host: str) -> PackageDefinitionWithHost:
+        return PackageDefinitionWithHost(
+            base.name, base.subprojects_dir, wrapdb_host, base.type, base.values
+        )
+
+    @staticmethod
+    def from_wrap_file_extended(
+        filename: str,
+        wrapdb_host: str,
+        subproject: SubProject = mesonlib.ROOT_SUBPROJECT,
+    ) -> PackageDefinitionWithHost:
+        package_def = PackageDefinition.from_wrap_file(filename, subproject)
+        return PackageDefinitionWithHost.from_base(package_def, wrapdb_host)
+
+    @staticmethod
+    def from_wrap_file_state_opt(
+        filename: str,
+        wrapdb_state: WrapHostLookupState,
+        subproject: SubProject = mesonlib.ROOT_SUBPROJECT,
+    ) -> WrapPackageDefinition:
+        package_def: PackageDefinition = PackageDefinition.from_wrap_file(filename, subproject)
+
+        wrapdb_host = get_wrapdb_host_for_name(wrapdb_state, package_def.name)
+        if wrapdb_host is None:
+            return package_def
+
+        return PackageDefinitionWithHost.from_base(package_def, wrapdb_host)
+
+    @staticmethod
+    def from_directory_state_opt(
+        filename: str, wrapdb_state: WrapHostLookupState
+    ) -> WrapPackageDefinition:
+        package_def: PackageDefinition = PackageDefinition.from_directory(filename)
+
+        wrapdb_host = get_wrapdb_host_for_name(wrapdb_state, package_def.name)
+        if wrapdb_host is None:
+            return package_def
+
+        return PackageDefinitionWithHost.from_base(package_def, wrapdb_host)
+
+
+if T.TYPE_CHECKING:
+    WrapPackageDefinition = T.Union[PackageDefinitionWithHost | PackageDefinition]
+
+
+def get_host_from_package_def(package_def: WrapPackageDefinition) -> T.Optional[str]:
+    if isinstance(package_def, PackageDefinitionWithHost):
+        return package_def.host
+
+    return None
+
+
 def verbose_git(cmd: T.List[str], workingdir: str, check: bool = False) -> bool:
     '''
     Wrapper to convert GitException to WrapException caught in interpreter.
@@ -368,6 +624,78 @@ def verbose_git(cmd: T.List[str], workingdir: str, check: bool = False) -> bool:
         return mesonlib.verbose_git(cmd, workingdir, check=check)
     except mesonlib.GitException as e:
         raise WrapException(str(e))
+
+
+def migrate_wrapdb_to_v2(wrapdb: WrapDBType) -> WrapDBV2:
+    version = wrapdb.get('version', '1')
+    if version is None:
+        m = 'Version of wrapdb.json was set, but to no version'
+        raise WrapException(m)
+
+    match version:
+        case '1':
+            wrapdb_v2: WrapDBV2 = {
+                'version': '2',
+                'hosts': {DEFAULT_WRAPDB_HOST: {'entry': T.cast('WrapDBV1', wrapdb)}},
+            }
+            return wrapdb_v2
+        case '2':
+            return T.cast('WrapDBV2', wrapdb)
+        case _:
+            m = f'Version {version} of wrapdb.json not yet supported'
+            raise WrapException(m)
+
+
+def load_wrapdb_json(subproject_dir_name: str) -> T.Optional[WrapDBV2]:
+    try:
+        with Path(subproject_dir_name, 'wrapdb.json').open('r', encoding='utf-8') as f:
+            wrapdb_raw = T.cast('WrapDBType', json.load(f))
+            return migrate_wrapdb_to_v2(wrapdb_raw)
+    except FileNotFoundError:
+        return None
+
+
+def split_wrapdb_json(
+    entries: WrapDBV2Entries,
+) -> tuple[WrapDBDepsV2Entries, WrapDBProgramsV2Entries]:
+    wrap_names: T.Dict[str, str] = {}
+
+    wrapdb_provided_deps: WrapDBDepsV2Entries = {}
+    wrapdb_provided_programs: WrapDBProgramsV2Entries = {}
+
+    for host, entry in entries.items():
+        for name, info in entry['entry'].items():
+            prev_wrap_name = wrap_names.get(name, None)
+            if prev_wrap_name is not None:
+                m = f'Multiple wrap hoster provide {name} wrap: host {host} and {prev_wrap_name}'
+                raise WrapException(m)
+
+            wrap_names[name] = host
+
+            for dep_name in info.get('dependency_names', []):
+                prev_dep = wrapdb_provided_deps.get(dep_name, None)
+                if prev_dep is not None:
+                    m = f'Multiple wrap hoster provide {dep_name} dependency: {name} at host {host} and {prev_dep["name"]} at {prev_dep["host"]}'
+                    raise WrapException(m)
+
+                wrapdb_provided_deps[dep_name] = {
+                    'host': host,
+                    'name': name,
+                }
+
+            for program_name in info.get('program_names', []):
+                prev_program = wrapdb_provided_programs.get(program_name, None)
+                if prev_program is not None:
+                    m = f'Multiple wrap hoster provide {program_name} program: {host} and {prev_program["host"]}'
+                    raise WrapException(m)
+
+                wrapdb_provided_programs[program_name] = {
+                    'host': host,
+                    'subproject': SubProject(name),
+                }
+
+    return (wrapdb_provided_deps, wrapdb_provided_programs)
+
 
 @dataclass(eq=False)
 class Resolver:
@@ -378,23 +706,26 @@ class Resolver:
     wrap_frontend: bool = False
     allow_insecure: bool = False
     silent: bool = False
+    allowed_wrapdb_hosts: set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         self.subdir_root = os.path.join(self.source_dir, self.subdir)
         self.project_subdir = os.path.relpath(os.path.dirname(self.subdir_root), self.source_dir)
         self.cachedir = os.environ.get('MESON_PACKAGE_CACHE_DIR') or os.path.join(self.subdir_root, 'packagecache')
-        self.wraps: T.Dict[str, PackageDefinition] = {}
+        self.wraps: T.Dict[str, WrapPackageDefinition] = {}
         self.netrc: T.Optional[netrc] = None
-        self.provided_deps: T.Dict[str, PackageDefinition] = {}
-        self.provided_programs: T.Dict[str, PackageDefinition] = {}
-        self.wrapdb: T.Dict[str, T.Any] = {}
-        self.wrapdb_provided_deps: T.Dict[str, str] = {}
-        self.wrapdb_provided_programs: T.Dict[str, SubProject] = {}
+        self.provided_deps: T.Dict[str, WrapPackageDefinition] = {}
+        self.provided_programs: T.Dict[str, WrapPackageDefinition] = {}
+        self.wrapdb_entries: WrapDBV2Entries = {}
+        self.wrapdb_provided_deps: WrapDBDepsV2Entries = {}
+        self.wrapdb_provided_programs: WrapDBProgramsV2Entries = {}
+        self.allowed_wrapdb_hosts = {DEFAULT_WRAPDB_HOST}
         self.loaded_dirs: T.Set[str] = set()
         self.cargolocks: T.Dict[str, T.Optional[CargoLock]] = {}
-        self.load_wraps()
         self.load_netrc()
+        self.load_wrapdb_hosts()
         self.load_wrapdb()
+        self.load_wraps()
 
     def load_netrc(self) -> None:
         try:
@@ -407,12 +738,16 @@ class Resolver:
     def load_wraps(self) -> None:
         # Load subprojects/*.wrap
         if os.path.isdir(self.subdir_root):
-            root, dirs, files = next(os.walk(self.subdir_root))
+            _root, dirs, files = next(os.walk(self.subdir_root))
+
+            wrapdb_state = create_wrapdb_host_lookup_state(self.allow_insecure, self.wrapdb_entries)
+
             for i in files:
                 if not i.endswith('.wrap'):
                     continue
                 fname = os.path.join(self.subdir_root, i)
-                wrap = PackageDefinition.from_wrap_file(fname, self.subproject)
+
+                wrap = PackageDefinitionWithHost.from_wrap_file_state_opt(fname, wrapdb_state, self.subproject)
                 self.wraps[wrap.name] = wrap
             # Add dummy package definition for directories not associated with a wrap file.
             ignore_dirs = {'packagecache', 'packagefiles'}
@@ -422,7 +757,7 @@ class Resolver:
                 if i in ignore_dirs:
                     continue
                 fname = os.path.join(self.subdir_root, i)
-                wrap = PackageDefinition.from_directory(fname)
+                wrap = PackageDefinitionWithHost.from_directory_state_opt(fname, wrapdb_state)
                 self.wraps[wrap.name] = wrap
         # Add provided deps and programs into our lookup tables
         for wrap in self.wraps.values():
@@ -457,7 +792,7 @@ class Resolver:
         self.merge_wraps(cargolock.wraps)
         return cargolock
 
-    def add_wrap(self, wrap: PackageDefinition, ignore_dups: bool = False) -> None:
+    def add_wrap(self, wrap: WrapPackageDefinition, ignore_dups: bool = False) -> None:
         for k in wrap.provided_deps.keys():
             if k not in self.provided_deps:
                 self.provided_deps[k] = wrap
@@ -474,33 +809,49 @@ class Resolver:
                 raise WrapException(m)
 
     def load_wrapdb(self) -> None:
-        try:
-            with Path(self.subdir_root, 'wrapdb.json').open('r', encoding='utf-8') as f:
-                self.wrapdb = json.load(f)
-        except FileNotFoundError:
-            return
-        for name, info in self.wrapdb.items():
-            self.wrapdb_provided_deps.update({i: name for i in info.get('dependency_names', [])})
-            self.wrapdb_provided_programs.update({i: name for i in info.get('program_names', [])})
+        wrapdb = load_wrapdb_json(self.subdir_root)
 
-    def get_from_wrapdb(self, subp_name: str) -> T.Optional[PackageDefinition]:
-        info = self.wrapdb.get(subp_name)
-        if not info:
+        if wrapdb is None:
+            return None
+
+        self.wrapdb_entries = wrapdb['hosts']
+
+        wrapdb_deps, wrapdb_programs = split_wrapdb_json(self.wrapdb_entries)
+        self.wrapdb_provided_deps = wrapdb_deps
+        self.wrapdb_provided_programs = wrapdb_programs
+
+    def load_wrapdb_hosts(self) -> None:
+        self.allowed_wrapdb_hosts = get_hosts(self.subdir_root)
+
+    def get_from_wrapdb(self, subp_name: str) -> T.Optional[PackageDefinitionWithHost]:
+        info: T.Optional[T.Any] = None
+        wrapdb_host: str = ''
+        found = False
+
+        for host, entry in self.wrapdb_entries.items():
+            info = entry['entry'].get(subp_name)
+            if not info:
+                continue
+
+            wrapdb_host = host
+            found = True
+
+        if not found or info is None:
             return None
         self.check_can_download()
         latest_version = info['versions'][0]
         version, revision = latest_version.rsplit('-', 1)
-        url = open_wrapdburl(f'https://wrapdb.mesonbuild.com/v2/{subp_name}_{version}-{revision}/{subp_name}.wrap', allow_compression=True)
+        url = open_wrapdburl(f'https://{wrapdb_host}/v2/{subp_name}_{version}-{revision}/{subp_name}.wrap',  {wrapdb_host}, allow_compression=True)
         fname = Path(self.subdir_root, f'{subp_name}.wrap')
         with fname.open('wb') as f:
             f.write(read_and_decompress(url))
         mlog.log(f'Installed {subp_name} version {version} revision {revision}')
-        wrap = PackageDefinition.from_wrap_file(str(fname))
+        wrap = PackageDefinitionWithHost.from_wrap_file_extended(str(fname), wrapdb_host)
         self.wraps[wrap.name] = wrap
         self.add_wrap(wrap)
         return wrap
 
-    def merge_wraps(self, wraps: T.Dict[str, PackageDefinition]) -> None:
+    def merge_wraps(self, wraps: T.Dict[str, WrapPackageDefinition]) -> None:
         for k, v in wraps.items():
             prev_wrap = self.wraps.get(v.directory)
             if prev_wrap and prev_wrap.type is None and v.type is not None:
@@ -531,32 +882,35 @@ class Resolver:
             return None if wrap.redirected else wrap.directory
         return packagename
 
-    def find_dep_provider(self, packagename: str) -> T.Tuple[T.Optional[str], T.Optional[str]]:
+    def find_dep_provider(self, packagename: str) -> T.Tuple[T.Optional[WrapDBDepsV2Entry], T.Optional[str]]:
         # Python's ini parser converts all key values to lowercase.
         # Thus the query name must also be in lower case.
         packagename = packagename.lower()
         wrap = self.provided_deps.get(packagename)
         if wrap:
             dep_var = wrap.provided_deps.get(packagename)
-            return wrap.name, dep_var
-        wrap_name = self.wrapdb_provided_deps.get(packagename)
-        return wrap_name, None
+            return {'host': get_host_from_package_def(wrap), 'name': wrap.name}, dep_var
+        wrap_entry = self.wrapdb_provided_deps.get(packagename)
+        return wrap_entry, None
 
     def get_varname(self, subp_name: str, depname: str) -> T.Optional[str]:
         wrap = self.wraps.get(subp_name)
         return wrap.provided_deps.get(depname) if wrap else None
 
-    def find_program_provider(self, names: list[str | mesonlib.File]) -> T.Optional[SubProject]:
+    def find_program_provider(self, names: list[str | mesonlib.File]) -> T.Optional[WrapDBProgramsV2Entry]:
         for name in names:
             # A File is always a local program, i.e., a script file in the source tree
             if isinstance(name, mesonlib.File):
                 continue
             wrap = self.provided_programs.get(name)
             if wrap:
-                return wrap.name
-            wrap_name = self.wrapdb_provided_programs.get(name)
-            if wrap_name:
-                return wrap_name
+                return {
+                    'host': get_host_from_package_def(wrap),
+                    'subproject': SubProject(wrap.name),
+                }
+            wrap_entry = self.wrapdb_provided_programs.get(name)
+            if wrap_entry:
+                return wrap_entry
         return None
 
     def _resolve(self, packagename: str, force_method: T.Optional[Method] = None) -> T.Tuple[str, Method]:
@@ -831,9 +1185,17 @@ class Resolver:
         h = hashlib.sha256()
         tmpfile = tempfile.NamedTemporaryFile(mode='wb', dir=self.cachedir, delete=False)
         url = urllib.parse.urlparse(urlstring)
-        if url.hostname and url.hostname.endswith(WHITELIST_SUBDOMAIN):
-            resp = open_wrapdburl(urlstring, allow_insecure=self.allow_insecure, have_opt=self.wrap_frontend)
-        elif WHITELIST_SUBDOMAIN in urlstring:
+
+        whitelist_subdomains = get_valid_whitelist_subdomains(self.allowed_wrapdb_hosts)
+
+        if url.hostname and any(url.hostname.endswith(s) for s in whitelist_subdomains):
+            resp = open_wrapdburl(
+                urlstring,
+                self.allowed_wrapdb_hosts,
+                allow_insecure=self.allow_insecure,
+                have_opt=self.wrap_frontend,
+            )
+        elif any(s in urlstring for s in whitelist_subdomains):
             raise WrapException(f'{urlstring} may be a WrapDB-impersonating URL')
         elif url.scheme == 'sftp':
             sftp = shutil.which('sftp')
