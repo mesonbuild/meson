@@ -54,7 +54,7 @@ kwargs:
   exclude_suites:
     type: array[str]
     since: 0.57.0
-    description:
+    description: |
       An array of test suites that should be excluded when using this setup.
       Suites specified in the `--suite` option
       to `meson test` will always run, overriding `add_test_setup` if necessary.

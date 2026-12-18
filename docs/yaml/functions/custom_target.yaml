@@ -108,7 +108,7 @@ kwargs:
   build_subdir:
     type: str
     since: 1.10.0
-    description:
+    description: |
       Places the build results in a subdirectory of the given name
       rather than directly into the build directory. This does not
       affect the install directory, which uses install_dir.
