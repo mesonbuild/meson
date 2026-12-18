@@ -660,11 +660,60 @@ class OptionTests(unittest.TestCase):
         optstore.update_project_options({sub: new_sub}, 'sub')
         self.assertEqual(optstore.get_value_for(sub), 'y')
 
-        optstore.set_option(sub, 'z')
+        optstore.initialize_from_subproject_call('sub', {}, {}, {}, {})
+        optstore.set_from_configure_command({sub: 'z'})
         new_sub = UserComboOption('choice', 'An option', 'x',
                                   choices=['x', 'y', 'z', 'w', 'v'], yielding=True)
         optstore.update_project_options({sub: new_sub}, 'sub')
         self.assertEqual(optstore.get_value_for(sub), 'z')
+
+    def _make_yielding_pair(self) -> T.Tuple[OptionStore, OptionKey, OptionKey]:
+        """Return a store with a top-level option and a subproject option that
+           yields to it."""
+        optstore = OptionStore(False)
+        optstore.initialize_from_top_level_project_call({}, {}, {})
+        top = OptionKey('choice', subproject='')
+        sub = OptionKey('choice', subproject='sub')
+        optstore.add_project_option(top, UserComboOption('choice', 'An option', 'b',
+                                                         choices=['a', 'b']))
+        optstore.add_project_option(sub, UserComboOption('choice', 'An option', 'a',
+                                                         choices=['a', 'b'], yielding=True))
+        self.assertEqual(optstore.get_value_for(sub), 'b')
+        return optstore, top, sub
+
+    def test_yielding_parent_choices_changed(self):
+        optstore, top, sub = self._make_yielding_pair()
+        new_top = UserComboOption('choice', 'An option', 'c', choices=['a', 'b', 'c'])
+        optstore.update_project_options({top: new_top}, '')
+        self.assertEqual(optstore.get_value_for(sub), 'c')
+
+    def test_yielding_parent_type_changed(self):
+        optstore, top, sub = self._make_yielding_pair()
+        new_top = UserBooleanOption('choice', 'An option', True)
+        optstore.update_project_options({top: new_top}, '')
+        self.assertEqual(optstore.get_value_for(sub), 'a')
+
+    def test_yielding_parent_removed(self):
+        optstore, _, sub = self._make_yielding_pair()
+        optstore.update_project_options({}, '')
+        self.assertEqual(optstore.get_value_for(sub), 'a')
+
+    def test_yielding_parent_added_later(self):
+        optstore, top, sub = self._make_yielding_pair()
+        optstore.update_project_options({}, '')
+        optstore.update_project_options({sub: UserComboOption('choice', 'An option', 'a',
+                                                              choices=['a', 'b', 'c'],
+                                                              yielding=True)}, 'sub')
+        new_top = UserComboOption('choice', 'An option', 'c', choices=['a', 'b', 'c'])
+        optstore.update_project_options({top: new_top}, '')
+        self.assertEqual(optstore.get_value_for(sub), 'c')
+
+        # -U goes back to following the new top-level option
+        optstore.initialize_from_subproject_call('sub', {}, {}, {}, {})
+        optstore.set_from_configure_command({sub: 'b'})
+        self.assertEqual(optstore.get_value_for(sub), 'b')
+        optstore.set_from_configure_command({sub: None})
+        self.assertEqual(optstore.get_value_for(sub), 'c')
 
     def test_pending_augment_validation(self):
         name = 'b_lto'

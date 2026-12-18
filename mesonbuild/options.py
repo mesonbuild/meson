@@ -327,7 +327,6 @@ class UserOption(T.Generic[_T], HoldableObject):
     yielding: bool = DEFAULT_YIELDING
     deprecated: DeprecatedType = False
     readonly: bool = dataclasses.field(default=False)
-    parent: T.Optional[UserOption] = None
 
     def __post_init__(self, value_: _T) -> None:
         self.value = self.validate_value(value_)
@@ -843,13 +842,26 @@ class OptionStore:
                 return self.options[parent_key]
         return potential
 
+    def option_yields_to_parent(self, key: OptionKey, option_object: AnyOptionType) -> bool:
+        """Check whether an option without an augment takes the value of the
+        top-level project's option.
+
+        The top-level option must exist and have the same type.  This is checked
+        on every use, because reconfiguring can add, change or remove it.
+        """
+        if not (option_object.yielding and key.subproject):
+            return False
+        # If the top-level option has a different type, do not yield.
+        # This should probably be an error.
+        return type(self.options.get(key.as_root())) is type(option_object)
+
     def get_option_and_value_for(self, key: OptionKey) -> T.Tuple[AnyOptionType, ElementaryOptionValues]:
         key = self.ensure_and_validate_key(key)
         option_object = self.resolve_option(key)
         if key in self.augments:
             assert key.subproject is not None
             computed_value = self.augments[key]
-        elif option_object.yielding:
+        elif self.option_yields_to_parent(key, option_object):
             computed_value = self.get_value_for(key.as_root())
         else:
             computed_value = self.globals.get(key.evolve(subproject=None), option_object.default)
@@ -913,20 +925,6 @@ class OptionStore:
         assert key.subproject is not None
         if key in self.options:
             raise MesonException(f'Internal error: tried to add a project option {key} that already exists.')
-        if valobj.yielding and key.subproject:
-            parent_key = key.as_root()
-            try:
-                parent_option = self.options[parent_key]
-                # If parent object has different type, do not yield.
-                # This should probably be an error.
-                if type(parent_option) is type(valobj):
-                    valobj.parent = parent_option
-            except KeyError:
-                # Subproject is set to yield, but top level
-                # project does not have an option of the same
-                pass
-        valobj.yielding = valobj.parent is not None
-
         self.options[key] = valobj
         self.project_options.add(key)
         assert key not in self.pending_options
@@ -1132,7 +1130,7 @@ class OptionStore:
                 # machine file, command line).  This way the effective value
                 # can be easily recomputed.
                 opt = self.get_value_object(key)
-                if opt.parent and key in self.augments:
+                if key in self.augments and self.option_yields_to_parent(key, opt):
                     del self.augments[key]
                     dirty = True
         return dirty
