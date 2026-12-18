@@ -15,8 +15,8 @@ import textwrap
 import typing as T
 
 from . import (
-    ExtensionModule, GirTarget, GResourceHeaderTarget, GResourceTarget, ModuleInfo,
-    ModuleReturnValue, TypelibTarget, VapiTarget,
+    BlueprintTarget, ExtensionModule, GirTarget, GResourceHeaderTarget, GResourceTarget,
+    ModuleInfo, ModuleReturnValue, TypelibTarget, VapiTarget,
 )
 from .. import build
 from .. import interpreter
@@ -27,7 +27,7 @@ from ..build import CustomTarget, CustomTargetIndex, Executable, GeneratedList, 
 from ..dependencies import Dependency, InternalDependency
 from ..dependencies.pkgconfig import PkgConfigDependency, PkgConfigInterface
 from ..interpreter.type_checking import (
-    DEPENDS_KW, DEPEND_FILES_KW, ENV_KW, INSTALL_DIR_KW, INSTALL_KW, NoneType,
+    CT_BUILD_BY_DEFAULT, DEPENDS_KW, DEPEND_FILES_KW, ENV_KW, INSTALL_DIR_KW, INSTALL_KW, NoneType,
     DEPENDENCY_SOURCES_KW, STR_PARG, STR_VARG, in_set_validator,
 )
 from ..interpreterbase import FeatureNew, FeatureDeprecated
@@ -176,6 +176,16 @@ if T.TYPE_CHECKING:
         gir_dirs: T.List[str]
         packages: T.List[T.Union[str, InternalDependency]]
 
+    class CompileBlueprints(TypedDict):
+
+        sources: T.List[FileOrString]
+        build_by_default: bool
+        preserve_path_from: T.Optional[str]
+        depends: list[TargetDepends]
+        depend_files: list[FileOrString]
+        extra_args: T.List[str]
+        minify: bool
+
     class _MkEnumsCommon(TypedDict):
 
         install_header: bool
@@ -264,6 +274,7 @@ class GnomeModule(ExtensionModule):
         self.gir_dep: T.Optional[Dependency] = None
         self.giscanner: T.Optional[Program] = None
         self.gicompiler: T.Optional[Program] = None
+        self._blueprint_compiler: Program | None = None
         self.install_glib_compile_schemas = False
         self.install_gio_querymodules: T.List[str] = []
         self.install_gtk_update_icon_cache = False
@@ -284,6 +295,7 @@ class GnomeModule(ExtensionModule):
             'mkenums_simple': self.mkenums_simple,
             'genmarshal': self.genmarshal,
             'generate_vapi': self.generate_vapi,
+            'compile_blueprints': self.compile_blueprints,
         })
 
     def _get_native_glib_version(self, state: 'ModuleState') -> str:
@@ -2379,6 +2391,93 @@ class GnomeModule(ExtensionModule):
         created_values.append(rv)
         return ModuleReturnValue(rv, created_values)
 
+    @TypedArgs(
+        'gnome.compile_blueprints',
+        kw_types=[
+            KwargInfo(
+                'sources',
+                ContainerTypeInfo(list, (str, mesonlib.File), allow_empty=False),
+                listify=True,
+                required=True,
+            ),
+            CT_BUILD_BY_DEFAULT,
+            KwargInfo('preserve_path_from', (str, NoneType)),
+            DEPENDS_KW,
+            DEPEND_FILES_KW,
+            KwargInfo('minify', bool, default=True),
+            _EXTRA_ARGS_KW,
+        ],
+    )
+    def compile_blueprints(self, state: 'ModuleState', args: T.Tuple[()], kwargs: 'CompileBlueprints') -> ModuleReturnValue:
+        if self._blueprint_compiler is None:
+            self._blueprint_compiler = state.find_program(
+                'blueprint-compiler', wanted='>= 0.20.0', required=True, for_machine=mesonlib.MachineChoice.BUILD)
+
+        sources: T.List[mesonlib.File] = self.interpreter.source_strings_to_files(kwargs['sources'])
+        build_by_default = kwargs['build_by_default']
+        preserve_path_from = kwargs['preserve_path_from']
+        depends = kwargs['depends']
+        depend_files = self.interpreter.source_strings_to_files(kwargs['depend_files'])
+        minify = kwargs['minify']
+        extra_args = kwargs['extra_args']
+
+        for s in sources:
+            if preserve_path_from:
+                abs_f = s.absolute_path(state.environment.source_dir, state.environment.build_dir)
+                if not mesonlib.is_parent_path(preserve_path_from, abs_f):
+                    raise InvalidArguments('gnome.compile_blueprints: When using preserve_path_from, all input files must be in a subdirectory of the given dir.')
+
+        outputs = [self._get_blueprint_output_file(state, s, preserve_path_from) for s in sources]
+
+        if state.subdir == '':
+            targetname = 'compile-blueprints'
+        else:
+            targetname = 'compile-blueprints-' + state.subdir.replace('/', '_')
+
+        command: CommandList = [
+            self._blueprint_compiler,
+            'batch-compile',
+            *(['--minify'] if minify else []),
+            *extra_args,
+            '@BUILD_ROOT@',
+            '@SOURCE_ROOT@',
+            '@INPUT@',
+        ]
+
+        target = BlueprintTarget(
+            targetname,
+            state.subdir,
+            state.environment,
+            command,
+            sources,
+            outputs,
+            state.current_build_project,
+            extra_depends=depends,
+            depend_files=depend_files,
+            backend=state.backend,
+            description='Compile blueprints',
+            build_by_default=build_by_default,
+        )
+
+        return ModuleReturnValue(target, [target])
+
+    def _get_blueprint_output_file(self, state: 'ModuleState', infile: mesonlib.File, preserve_path_from: T.Optional[str]) -> str:
+        in_plainname = os.path.basename(infile.fname)
+        in_basename = os.path.splitext(in_plainname)[0]
+        out_plainname = f'{in_basename}.ui'
+        return (
+            os.path.join(self._get_preserved_path_segment(state, infile, preserve_path_from), out_plainname)
+            if preserve_path_from
+            else out_plainname
+        )
+
+    def _get_preserved_path_segment(self, state: 'ModuleState', infile: mesonlib.File, preserve_path_from: str) -> str:
+        in_abs = infile.absolute_path(state.environment.source_dir, state.environment.build_dir)
+        assert os.path.isabs(preserve_path_from)
+        rel = os.path.relpath(in_abs, preserve_path_from)
+        return os.path.dirname(rel)
+
+
 def initialize(interp: 'Interpreter') -> GnomeModule:
     mod = GnomeModule(interp)
     mod.interpreter.append_holder_map(GResourceTarget, interpreter.CustomTargetHolder)
@@ -2386,4 +2485,5 @@ def initialize(interp: 'Interpreter') -> GnomeModule:
     mod.interpreter.append_holder_map(GirTarget, interpreter.CustomTargetHolder)
     mod.interpreter.append_holder_map(TypelibTarget, interpreter.CustomTargetHolder)
     mod.interpreter.append_holder_map(VapiTarget, interpreter.CustomTargetHolder)
+    mod.interpreter.append_holder_map(BlueprintTarget, interpreter.CustomTargetHolder)
     return mod
