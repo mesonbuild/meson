@@ -634,6 +634,27 @@ class PlatformAgnosticTests(BasePlatformTests):
         self.setconf('-Dneg_int_opt=-10')
         self.assertEqual(self.getconf('neg_int_opt'), -10)
 
+    def test_unset_project_options(self) -> None:
+        """Removing a project option from the command line makes the yielded
+           value, or the value from default_options, effective again."""
+        testdir = os.path.join(self.unit_test_dir, '140 unset project options')
+        self.init(testdir, extra_args=['-Dsub:yielding=cmdline', '-Dsub:plain=cmdline'])
+        self.assertEqual(self.getconf('sub:yielding'), 'cmdline')
+        self.assertEqual(self.getconf('sub:plain'), 'cmdline')
+
+        self.setconf(['-U', 'sub:yielding'])
+        self.assertEqual(self.getconf('sub:yielding'), 'toplevel')
+
+        self.setconf(['-U', 'sub:plain'])
+        self.assertEqual(self.getconf('sub:plain'), 'project')
+
+    def test_unknown_build_option_native(self) -> None:
+        """Unknown build-machine options are an error when building natively too."""
+        testdir = os.path.join(self.unit_test_dir, '140 unset project options')
+        self.init(testdir)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.setconf('-Dbuild.nonexistent=1', will_build=False)
+
     def test_configure_options_file_deleted(self) -> None:
         """Deleting all option files should make seting a project option an error."""
         testdir = self.copy_srcdir(os.path.join(self.common_test_dir, '40 options'))
@@ -642,6 +663,32 @@ class PlatformAgnosticTests(BasePlatformTests):
         with self.assertRaises(subprocess.CalledProcessError) as e:
             self.setconf('-Dneg_int_opt=0')
         self.assertIn('Unknown option: "neg_int_opt"', e.exception.stdout)
+
+    def test_option_type_change(self) -> None:
+        """A value from the command line that is not valid for the new type of
+           an option is changed to the new default."""
+        testdir = self.copy_srcdir(os.path.join(self.common_test_dir, '1 trivial'))
+        options = os.path.join(testdir, 'meson.options')
+        with open(options, 'w', encoding='utf-8') as f:
+            f.write("option('opt', type : 'boolean', value : false)")
+        self.init(testdir, extra_args=['-Dopt=true'])
+        with open(options, 'w', encoding='utf-8') as f:
+            f.write("option('opt', type : 'feature', value : 'auto')")
+        self.build()
+        self.assertEqual(self.getconf('opt'), 'auto')
+
+    def test_unset_removed_option(self) -> None:
+        """-U drops the value of an option that was removed from the option file,
+           after which the build directory can be reconfigured."""
+        testdir = self.copy_srcdir(os.path.join(self.common_test_dir, '1 trivial'))
+        options = os.path.join(testdir, 'meson.options')
+        with open(options, 'w', encoding='utf-8') as f:
+            f.write("option('opt', type : 'string', value : 'foo')")
+        self.init(testdir, extra_args=['-Dopt=bar'])
+        with open(options, 'w', encoding='utf-8') as f:
+            f.write('')
+        self.setconf(['-U', 'opt'], will_build=False)
+        self.init(testdir, extra_args=['--reconfigure'])
 
     def test_configure_options_file_added(self) -> None:
         """A new project option file should be detected."""
