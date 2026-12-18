@@ -377,7 +377,8 @@ class RustPackage(RustCrate):
             raise MesonException(f"{name} only accepts one StructuredSources parameter")
         return None, args[0]
 
-    def merge_kw_args(self, state: ModuleState, kwargs: T.Union[RustPackageExecutable, RustPackageLibrary]) -> None:
+    def merge_kw_args(self, state: ModuleState, kwargs: T.Union[RustPackageExecutable, RustPackageLibrary],
+                      add_own_rlib: bool = False) -> None:
         if state.environment.is_cross_build():
             kwargs.setdefault('native', self.for_machine)
         else:
@@ -398,8 +399,17 @@ class RustPackage(RustCrate):
 
         depmap = kwargs['rust_dependency_map']
         kwargs['rust_dependency_map'] = cfg.get_dependency_map()
-        kwargs['rust_dependency_map'].update(depmap)
 
+        # Binary targets can use the library target of the same package.
+        lib = self.package.manifest.lib
+        if add_own_rlib and lib and 'rust' in self.package.supported_abis():
+            own_dep = state.find_overridden_dependency(self.package.get_rust_dependency_name(),
+                                                       kwargs['native'])
+            if own_dep is not None:
+                kwargs['dependencies'].append(own_dep)
+                kwargs['rust_dependency_map'][self.package.library_name(kwargs['native'])] = lib.name
+
+        kwargs['rust_dependency_map'].update(depmap)
         rust_args = kwargs['rust_args']
         kwargs['rust_args'] = \
             self.package.get_rustc_args(state.environment, state.subdir, kwargs['native'])
@@ -600,7 +610,7 @@ class RustPackage(RustCrate):
                                       state.subdir)
 
         exe_args: T.Tuple[str, SourcesVarargsType] = (tgt_name, [sources])
-        self.merge_kw_args(state, kwargs)
+        self.merge_kw_args(state, kwargs, add_own_rlib=True)
         return state._interpreter.build_target(state.current_node, exe_args, kwargs, Executable)
 
 
