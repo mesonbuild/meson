@@ -42,7 +42,6 @@ except ImportError:
 
     import xml.etree.ElementTree as ET  # type: ignore
 
-from mesonbuild import build
 from mesonbuild import environment
 from mesonbuild import compilers
 from mesonbuild import mesonlib
@@ -726,7 +725,7 @@ def _run_test(test: TestDef,
     if returncode != 0:
         testresult.fail('Generating the build system failed.')
         return testresult
-    builddata = build.load(test_build_dir)
+    buildenv = environment.load(test_build_dir)
     dir_args = get_backend_args_for_dir(backend, test_build_dir)
 
     # Build with subprocess
@@ -801,7 +800,7 @@ def _run_test(test: TestDef,
     testresult.add_step(BuildStep.install, '', '')
     if not install_commands:
         return testresult
-    install_msg = validate_install(test, Path(install_dir), builddata.environment)
+    install_msg = validate_install(test, Path(install_dir), buildenv)
     if install_msg:
         testresult.fail('\n' + install_msg)
         return testresult

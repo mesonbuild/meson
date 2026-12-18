@@ -23,6 +23,7 @@ from . import backends
 from .backends import CleanTrees
 from .rspfile import RSPFileSyntax, rsp_file_flag, rsp_quote_func
 from .. import modules
+from .. import meson_pickle
 from .. import mesonlib
 from .. import build
 from .. import mlog
@@ -1229,7 +1230,7 @@ class NinjaBackend(backends.Backend):
 
         if write:
             with open(pickle_abs, 'wb') as p:
-                pickle.dump(scaninfo, p)
+                meson_pickle.dump(scaninfo, p)
 
         elem = NinjaBuildElement(self.all_outputs, json_file, rule_name, pickle_file)
         # A full dependency is required on all scanned sources, if any of them
@@ -1407,7 +1408,6 @@ class NinjaBackend(backends.Backend):
                 self.add_build(e)
 
     def generate_install(self) -> None:
-        self.create_install_data_files()
         elem = self.create_phony_target('install', 'CUSTOM_COMMAND', 'PHONY')
         elem.add_dep('all')
         elem.add_item('DESC', 'Installing files')
@@ -1416,7 +1416,6 @@ class NinjaBackend(backends.Backend):
         self.add_build(elem)
 
     def generate_tests(self) -> None:
-        self.serialize_tests()
         cmd = self.environment.get_build_command(True) + ['test', '--no-rebuild']
         if not self.environment.coredata.optstore.get_value_for(OptionKey('stdsplit')):
             cmd += ['--no-stdsplit']
@@ -4029,7 +4028,7 @@ https://gcc.gnu.org/bugzilla/show_bug.cgi?id=47485'''))
         self.add_build(e)
         # Write out the data file passed to the script
         with open(d_file, 'wb') as ofile:
-            pickle.dump(d, ofile)
+            meson_pickle.dump(d, ofile)
         return 'clean-ctlist'
 
     def generate_gcov_clean(self) -> None:

@@ -15,6 +15,7 @@ from . import cmdline
 from . import coredata
 from . import mesonlib
 from . import machinefile
+from . import meson_pickle
 from . import options
 
 from .mesonlib import (
@@ -133,6 +134,8 @@ class Environment:
 
     def __init__(self, source_dir: str, build_dir: T.Optional[str], cmd_options: cmdline.SharedCMDOptions) -> None:
         self.source_dir = source_dir
+        # The version of Meson that saved the Environment, see load().
+        self.version = coredata.version
         # Do not try to create build directories when build_dir is none.
         # This reduced mode is used by the --buildoptions introspector
         if build_dir is not None:
@@ -468,7 +471,7 @@ class Environment:
         return self
 
     def __getstate__(self) -> T.Dict[str, T.Any]:
-        # The CoreData is restored from coredata.dat, see build.load().
+        # The CoreData is restored from coredata.dat, see load().
         state = self.__dict__.copy()
         del state['coredata']
         return state
@@ -714,3 +717,26 @@ class Environment:
             self.need_exe_wrapper() and
             self.exe_wrapper is None
         )
+
+
+def load(build_dir: str) -> Environment:
+    """Load the Environment and its CoreData from a build directory.
+
+    The CoreData is saved separately, see save().
+    """
+    filename = os.path.join(build_dir, 'meson-private', 'build.dat')
+    try:
+        env = meson_pickle.load(filename, 'Build environment', Environment)
+    except FileNotFoundError as e:
+        raise MesonException(f'No such build environment file as {e.filename!r}.')
+    env.coredata = coredata.load(build_dir, env)
+    return env
+
+
+def save(env: Environment, build_dir: str) -> None:
+    """Save the Environment, without its CoreData, in a build directory."""
+    # The name of the file is build.dat for historical reasons in case anything
+    # is looking for its presence, but it only contains the Environment.
+    filename = os.path.join(build_dir, 'meson-private', 'build.dat')
+    with open(filename, 'wb') as f:
+        meson_pickle.EnvironmentPickler(f, env).dump(env)

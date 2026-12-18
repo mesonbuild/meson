@@ -17,7 +17,6 @@ import typing as T
 
 from . import coredata
 from . import dependencies
-from . import meson_pickle
 from . import mlog
 from . import programs
 from .environment import MachineMap
@@ -551,11 +550,6 @@ class Build:
 
         self.devenv: T.List[EnvironmentVariables] = []
         self.machine_map = self.environment.machine_map
-        self.modules: T.Set[str] = set()
-        """Used to track which modules are enabled in all subprojects.
-
-        Needed for tracking whether a modules options needs to be exposed to the user.
-        """
 
     @property
     def def_files(self) -> T.List[str]:
@@ -3865,40 +3859,3 @@ def get_sources_string_names(sources: T.Sequence[CustomTargetSources], backend: 
         else:
             raise MesonBugException(f'Unknown source type: {s!r}')
     return names
-
-def load(build_dir: str) -> Build:
-    # A Build consists of three parts, the Environment, the CoreData
-    # and the Build itself.  While all three are reached from a single
-    # Build object, the CoreData is saved separately so that it can
-    # be reused across reconfigurations.
-    #
-    # The complication is that the CoreData refers to the Environment,
-    # so it can only be loaded when an environment is available.
-    # For this reason, the build.dat file contains two pickles that
-    # share their memo; the first is the Environment, which is needed
-    # to load the CoreData, and the second is the Build, which refers
-    # to the Environment through the memo and to the CoreData through
-    # persistent_ids that are arranged by BuildPickler.
-    #
-    # Ideally, only the Environment would have to be saved, and all the
-    # information that meson needs from build.load() would be available
-    # from introspection data.  But until then, here we are.
-    filename = os.path.join(build_dir, 'meson-private', 'build.dat')
-    try:
-        with meson_pickle.open_pickle(filename, 'Build data') as f:
-            unpickler = meson_pickle.Unpickler(f)
-            env = unpickler.load()
-            env.coredata = coredata.load(build_dir, env)
-            unpickler.env = env
-            b = unpickler.load()
-    except FileNotFoundError as e:
-        raise MesonException(f'No such build data file as {e.filename!r}.')
-    return meson_pickle.check_loaded(b, filename, 'Build data', Build)
-
-
-def save(obj: Build, filename: str) -> None:
-    # See load() for the format.
-    with open(filename, 'wb') as f:
-        pickler = meson_pickle.BuildPickler(f, obj.environment)
-        pickler.dump(obj.environment)
-        pickler.dump(obj)

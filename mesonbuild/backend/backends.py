@@ -12,7 +12,6 @@ import copy
 import enum
 import json
 import os
-import pickle
 import re
 import shlex
 import shutil
@@ -22,6 +21,7 @@ import hashlib
 from .. import build
 from .. import dependencies
 from .. import programs
+from .. import meson_pickle
 from .. import mesonlib
 from .. import mlog
 from .. import compilers
@@ -233,6 +233,29 @@ class TestSerialisation:
     @property
     def cmd_has_interpreter(self) -> bool:
         return self.fname[0] != self.exe_fname
+
+
+@dataclass(eq=False)
+class DevenvData:
+    """The contents of devenv.dat, which is read by "meson devenv"."""
+    devenv: T.List[mesonlib.EnvironmentVariables]
+    version: str
+
+
+@dataclass(eq=False)
+class DistData:
+    """The contents of dist.dat, which is read by "meson dist"."""
+    dist_scripts: T.List[ExecutableSerialisation]
+    version: str
+
+
+@dataclass(eq=False)
+class TestData:
+    """The contents of the files that are read by "meson test"."""
+    tests: T.List[TestSerialisation]
+    # Test setups, indexed by their name qualified with the project name.
+    setups: T.Dict[str, build.TestSetup]
+    default_setup: T.Optional[str]
 
 
 def get_backend_from_name(backend: str, build: T.Optional[build.Build] = None) -> Backend:
@@ -860,18 +883,29 @@ class Backend:
         scratch_file = f'meson_exe_{basename}_{digest}.dat'
         exe_data = os.path.join(self.environment.get_scratch_dir(), scratch_file)
         with open(exe_data, 'wb') as f:
-            pickle.dump(es, f)
+            meson_pickle.dump(es, f)
         return (self.environment.get_build_command() + ['--internal', 'exe', '--unpickle', exe_data],
                 ', '.join(reasons))
 
-    def serialize_tests(self) -> T.Tuple[str, str]:
+    def serialize_data(self) -> None:
         test_data = os.path.join(self.environment.get_scratch_dir(), 'meson_test_setup.dat')
         with open(test_data, 'wb') as datafile:
             self.write_test_file(datafile)
         benchmark_data = os.path.join(self.environment.get_scratch_dir(), 'meson_benchmark_setup.dat')
         with open(benchmark_data, 'wb') as datafile:
             self.write_benchmark_file(datafile)
-        return test_data, benchmark_data
+
+        install_data_file = os.path.join(self.environment.get_scratch_dir(), 'install.dat')
+        with open(install_data_file, 'wb') as ofile:
+            meson_pickle.dump(self.create_install_data(), ofile)
+
+        devenv_file = os.path.join(self.environment.get_scratch_dir(), 'devenv.dat')
+        with open(devenv_file, 'wb') as f:
+            meson_pickle.dump(DevenvData(self.build.devenv, self.environment.coredata.version), f)
+
+        dist_file = os.path.join(self.environment.get_scratch_dir(), 'dist.dat')
+        with open(dist_file, 'wb') as f:
+            meson_pickle.dump(DistData(self.build.dist_scripts, self.environment.coredata.version), f)
 
     def determine_linker_and_stdlib_args(self, target: build.BuildTarget) -> T.Tuple[T.Union['Compiler', 'StaticLinker'], T.List[str]]:
         '''
@@ -1406,7 +1440,10 @@ class Backend:
         return arr
 
     def write_test_serialisation(self, tests: T.List['Test'], datafile: T.BinaryIO) -> None:
-        pickle.dump(self.create_test_serialisation(tests), datafile)
+        data = TestData(self.create_test_serialisation(tests),
+                        self.build.test_setups,
+                        self.build.test_setup_default_name)
+        meson_pickle.dump(data, datafile)
 
     def construct_target_rel_paths(self, t: build.BuildTargetProto, workdir: T.Optional[str]) -> T.List[str]:
         target_dir = self.get_target_dir(t)
@@ -1479,7 +1516,7 @@ class Backend:
         filename = os.path.join(self.environment.get_scratch_dir(),
                                 'regeninfo.dump')
         with open(filename, 'wb') as f:
-            pickle.dump(regeninfo, f)
+            meson_pickle.dump(regeninfo, f)
 
     def check_clock_skew(self, file_list: T.Iterable[str]) -> None:
         # If a file that leads to reconfiguration has a time
@@ -1811,11 +1848,6 @@ class Backend:
         self.generate_custom_install_script(d)
         self.generate_subdir_install(d)
         return d
-
-    def create_install_data_files(self) -> None:
-        install_data_file = os.path.join(self.environment.get_scratch_dir(), 'install.dat')
-        with open(install_data_file, 'wb') as ofile:
-            pickle.dump(self.create_install_data(), ofile)
 
     def guess_install_tag(self, fname: str, outdir: T.Optional[str] = None) -> T.Optional[str]:
         prefix = self.environment.get_prefix()

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .baseplatformtests import BasePlatformTests
 from .helpers import skip_if_not_language, skip_if_no_cmake, IS_CI
-from mesonbuild.mesonlib import EnvironmentVariables, ExecutableSerialisation, MesonException, is_linux, python_command, windows_proof_rmtree
+from mesonbuild.mesonlib import EnvironmentVariables, ExecutableSerialisation, MachineChoice, MesonException, is_linux, python_command, windows_proof_rmtree
 from mesonbuild.mformat import Formatter, match_path
 from mesonbuild.interpreterbase import InvalidArguments
 from mesonbuild.optinterpreter import OptionInterpreter, OptionException
@@ -799,18 +799,37 @@ class PlatformAgnosticTests(BasePlatformTests):
         ret = self.build(stderr=False)
         self.assertIn('The Meson build system', ret)
 
+    def test_coredata_modules_reconfigure(self):
+        with tempfile.TemporaryDirectory() as srcdir:
+            meson_build = os.path.join(srcdir, 'meson.build')
+            with open(meson_build, 'w', encoding='utf-8') as f:
+                f.write("project('modules')\nimport('pkgconfig')\n")
+            self.init(srcdir)
+            self.assertEqual(self.load_coredata().modules, {'pkgconfig'})
+
+            with open(meson_build, 'w', encoding='utf-8') as f:
+                f.write("project('modules')\nimport('fs')\n")
+            self.init(srcdir, extra_args='--reconfigure')
+            self.assertEqual(self.load_coredata().modules, {'fs'})
+
+    def test_environment_load_version_mismatch(self):
+        testdir = os.path.join(self.common_test_dir, '1 trivial')
+        self.init(testdir)
+        env = mesonbuild.environment.load(self.builddir)
+        env.version = '0.1.0'
+        mesonbuild.environment.save(env, self.builddir)
+        with self.assertRaises(mesonbuild.coredata.MesonVersionMismatchException):
+            mesonbuild.environment.load(self.builddir)
+
     def test_build_dat_environment_consistent(self):
         testdir = os.path.join(self.common_test_dir, '1 trivial')
         self.init(testdir)
         # The Environment is the one that was saved, it is not created again.
         with mock.patch.object(mesonbuild.environment.Environment, '__init__',
                                side_effect=AssertionError('Environment was created')):
-            b = mesonbuild.build.load(self.builddir)
-        env = b.environment
-        targets = [t for t in b.get_targets().values() if isinstance(t, mesonbuild.build.BuildTarget)]
-        self.assertTrue(targets)
-        for t in targets:
-            self.assertTrue(t.compilers)
-            for lang, compiler in t.compilers.items():
-                self.assertIs(compiler, env.coredata.compilers[t.for_machine][lang])
-                self.assertIs(compiler.environment, env)
+            env = mesonbuild.environment.load(self.builddir)
+        compilers = [c for machine in MachineChoice
+                     for c in env.coredata.compilers[machine].values()]
+        self.assertTrue(compilers)
+        for compiler in compilers:
+            self.assertIs(compiler.environment, env)

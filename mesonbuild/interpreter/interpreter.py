@@ -659,7 +659,7 @@ class Interpreter(InterpreterBase, HoldableObject):
         else:
             ext_module = module.initialize(self)
             assert isinstance(ext_module, (ExtensionModule, NewExtensionModule)), 'for mypy'
-            self.build.modules.add(real_modname)
+            self.coredata.modules.add(real_modname)
         if ext_module.INFO.added:
             FeatureNew.single_use(f'module {ext_module.INFO.name}', ext_module.INFO.added, self.subproject, location=node)
         if ext_module.INFO.deprecated:
@@ -1268,6 +1268,10 @@ class Interpreter(InterpreterBase, HoldableObject):
             raise InvalidArguments(f"Project name {proj_name!r} must not contain ':'")
 
         proj_langs = self._validate_languages(proj_langs_, True, node)
+
+        # Modules are tracked anew at every configuration.
+        if self.subproject == '':
+            self.coredata.modules.clear()
 
         # This needs to be evaluated as early as possible, as meson uses this
         # for things like deprecation testing.
