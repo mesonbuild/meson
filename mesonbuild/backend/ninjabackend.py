@@ -89,7 +89,7 @@ rsp_threshold = mesonlib.get_rsp_threshold()
 # variables (or variables we use them in) is interpreted directly by ninja
 # (e.g. the value of the depfile variable is a pathname that ninja will read
 # from, etc.), so it must not be shell quoted.
-raw_names = {'DEPFILE_UNQUOTED', 'DESC', 'pool', 'description', 'targetdep', 'dyndep', 'ENV'}
+raw_names = {'DEPFILE_UNQUOTED', 'DESC', 'ENV', 'pool', 'description', 'targetdep', 'dyndep'}
 
 NINJA_QUOTE_BUILD_PAT = re.compile(r"[$ :\n]")
 NINJA_QUOTE_VAR_PAT = re.compile(r"[$ \n]")
@@ -2300,6 +2300,8 @@ class NinjaBackend(backends.Backend):
                                      project_deps)
 
         compiler_name = self.compiler_to_rule_name(rustc)
+        if target.envvars:
+            compiler_name += '_ENV'
         element = NinjaBuildElement(self.all_outputs, target_name, compiler_name, main_rust_file)
         if orderdeps:
             element.add_orderdep(orderdeps)
@@ -2313,7 +2315,7 @@ class NinjaBackend(backends.Backend):
             dep, wrapper = self._ensure_env_wrapper()
             if dep:
                 element.add_dep(dep)
-            element.add_item('ENV', self._quote_env_tokens(wrapper, target.envvars))
+            element.add_item('ENV', self._quote_env_tokens(target.envvars))
         self.add_build(element)
         self.create_target_source_introspection(target, rustc, args, [main_rust_file], [])
 
@@ -2331,9 +2333,9 @@ class NinjaBackend(backends.Backend):
             target.doctests.cmd_args = args.to_native() + [main_rust_file] + target.doctests.cmd_args
 
     @lru_cache(maxsize=None)
-    def _ensure_env_wrapper(self) -> T.Tuple[str | None, T.List[str] | None]:
+    def _ensure_env_wrapper(self) -> T.Tuple[str | None, T.List[str]]:
         if not self.environment.machines.build.is_windows():
-            return None, None
+            return None, []
         rustc = self.environment.coredata.compilers[self.environment.machine_map.build].get('rust')
         if rustc and mesonlib.version_compare(rustc.version, '>=1.34'):
             compiler_name = self.compiler_to_rule_name(rustc)
@@ -2655,23 +2657,23 @@ class NinjaBackend(backends.Backend):
                                 restat=True))
 
     @staticmethod
-    def _quote_env_tokens(wrapper: T.List[str] | None, env: T.Dict[str, str]) -> T.List[str]:
+    def _quote_env_tokens(env: T.Dict[str, str]) -> T.List[str]:
         """Build the tokens that expand into the $ENV ninja variable."""
         if mesonlib.is_windows():
-            assert wrapper
-            tokens = [mesonlib.quote_arg(w) for w in wrapper]
-            tokens += [mesonlib.quote_arg(f'{k}={v}') for k, v in env.items()]
-            tokens += ['--']
-            return tokens
+            return [mesonlib.quote_arg(f'{k}={v}') for k, v in env.items()]
         return [f'{k}={shlex.quote(v)}' for k, v in env.items()]
 
     def generate_rust_compile_rules(self, compiler: RustCompiler) -> None:
         rule = self.compiler_to_rule_name(compiler)
-        command = [NinjaCommandArg('$ENV', Quoting.none), *compiler.get_exelist(), '$ARGS', '$in']
         description = 'Compiling Rust source $in'
         depfile = '$targetdep'
         depstyle = 'gcc'
+        # Without environment variable support
+        command = [*compiler.get_exelist(), '$ARGS', '$in']
         self.add_rule(NinjaRule(rule, command, [], description, deps=depstyle, depfile=depfile))
+        # With environment variable support
+        command = [*self._ensure_env_wrapper()[1], NinjaCommandArg('$ENV', Quoting.none), *command]
+        self.add_rule(NinjaRule(rule + '_ENV', command, [], description, deps=depstyle, depfile=depfile))
 
     def generate_swift_compile_rules(self, compiler: SwiftCompiler) -> None:
         rule = self.compiler_to_rule_name(compiler)
