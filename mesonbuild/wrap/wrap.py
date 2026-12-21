@@ -57,10 +57,6 @@ except ImportError:
 REQ_TIMEOUT = 30.0
 WHITELIST_SUBDOMAIN = 'wrapdb.mesonbuild.com'
 
-if sys.version_info >= (3, 14):
-    import tarfile
-    tarfile.TarFile.extraction_filter = staticmethod(tarfile.fully_trusted_filter)
-
 @lru_cache(maxsize=None)
 def patch_command() -> T.Optional[str]:
     if mesonlib.is_windows():
