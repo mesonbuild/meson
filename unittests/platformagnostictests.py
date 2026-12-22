@@ -97,6 +97,13 @@ class PlatformAgnosticTests(BasePlatformTests):
         testdir = os.path.join(self.unit_test_dir, '102 python without pkgconfig')
         self.init(testdir, override_envvars={'PKG_CONFIG': 'notfound'})
 
+    def test_python_dependency_without_c_compiler(self):
+        with tempfile.TemporaryDirectory() as testdir:
+            with open(os.path.join(testdir, 'meson.build'), 'w', encoding='utf-8') as f:
+                f.write("project('python without c')\npy = import('python').find_installation()\ndep = py.dependency(required: false)\n")
+            out = self.init(testdir, override_envvars={'PKG_CONFIG': 'notfound'})
+            self.assertIn('Python sysconfig dependency lookup requires a C-like compiler', out)
+
     def test_vala_target_with_internal_glib(self):
         testdir = os.path.join(self.unit_test_dir, '131 vala internal glib')
         for run in [{ 'version': '2.84.4', 'expected': '2.84'}, { 'version': '2.85.2', 'expected': '2.84' }]:

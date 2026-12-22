@@ -535,6 +535,15 @@ class PythonSystemDependency(SystemDependency, _PythonDependencyBase):
         SystemDependency.__init__(self, name, environment, kwargs)
         _PythonDependencyBase.__init__(self, installation, kwargs.get('embed', False))
 
+        if not self.clib_compiler:
+            mlog.warning(
+                'Python sysconfig dependency lookup requires a C-like compiler '
+                "(add 'c' or 'cpp' to project() or add_languages()).",
+                location=self.env.current_node if hasattr(self.env, 'current_node') else None,
+            )
+            self.is_found = False
+            return
+
         # For most platforms, match pkg-config behavior. iOS is a special case;
         # check for that first, so that check takes priority over
         # `link_libpython` (which *shouldn't* be set, but just in case)
