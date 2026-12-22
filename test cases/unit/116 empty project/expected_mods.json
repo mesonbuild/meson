@@ -223,6 +223,7 @@
       "mesonbuild.linkers.linkers",
       "mesonbuild.machinefile",
       "mesonbuild.meson_pickle",
+      "mesonbuild.mesondata",
       "mesonbuild.mesonlib",
       "mesonbuild.mesonmain",
       "mesonbuild.mintro",
@@ -244,6 +245,6 @@
       "mesonbuild.wrap",
       "mesonbuild.wrap.wrap"
     ],
-    "count": 75
+    "count": 76
   }
 }
