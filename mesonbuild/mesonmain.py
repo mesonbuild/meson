@@ -2,11 +2,17 @@
 # Copyright 2012-2021 The Meson development team
 
 from __future__ import annotations
+import sys
+
+# Python 3.15+: PYTHON_LAZY_IMPORTS=all makes these imports recurse forever
+if hasattr(sys, 'set_lazy_imports_filter'):
+    sys.set_lazy_imports_filter(
+        lambda importer, name, fromlist: not (importer or '').startswith('mesonbuild.interpreter'))
+
 
 # Work around some pathlib bugs...
 
 from . import _pathlib
-import sys
 sys.modules['pathlib'] = _pathlib
 
 # This file is an entry point for all commands, including scripts. Include the
