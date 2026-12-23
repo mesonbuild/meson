@@ -339,12 +339,12 @@ class DependencyFallbacksHolder(MesonInterpreterObject):
         # manually using cc.find_library() for example.
         if not self.subproject_name and self.allow_fallback is not False:
             for name in self.names:
-                subp_name, varname = self.wrap_resolver.find_dep_provider(name)
-                if subp_name:
-                    self.forcefallback |= subp_name in force_fallback_for
+                subp_entry, varname = self.wrap_resolver.find_dep_provider(name)
+                if subp_entry:
+                    self.forcefallback |= subp_entry['name'] in force_fallback_for
                     # allow_fallback's "| None" is invisible until this module is compiled with strict_optoinal
-                    if self.forcefallback or self.allow_fallback is True or required or self._get_subproject(subp_name): # type: ignore[unreachable]
-                        self._subproject_impl(subp_name, varname)
+                    if self.forcefallback or self.allow_fallback is True or required or self._get_subproject(subp_entry['name']): # type: ignore[unreachable]
+                        self._subproject_impl(subp_entry['name'], varname)
                     break
 
         candidates = self._get_candidates()

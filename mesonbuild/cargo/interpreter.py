@@ -618,8 +618,8 @@ class Interpreter:
 
     def _fetch_package_from_provider(self, package_name: str, api: str) -> PackageState:
         meson_depname = _dependency_name(package_name, api)
-        subp_name, _ = self.environment.wrap_resolver.find_dep_provider(meson_depname)
-        if subp_name is None:
+        subp_entry, _ = self.environment.wrap_resolver.find_dep_provider(meson_depname)
+        if subp_entry is None:
             if self.cargolock is None:
                 raise MesonException(f'Dependency {meson_depname!r} not found in any wrap files.')
             # If Cargo.lock has a different version, this could be a resolution
@@ -632,7 +632,7 @@ class Interpreter:
                 similar_msg = 'Cargo.lock does not contain this crate name.'
             raise MesonException(f'Dependency {meson_depname!r} not found in any wrap files or Cargo.lock; {similar_msg} This could be a Meson bug, please report it.')
 
-        return self._fetch_package_from_subproject(package_name, subp_name)
+        return self._fetch_package_from_subproject(package_name, subp_entry['name'])
 
     def _fetch_package_from_subproject(self, package_name: str, subp_name: str) -> PackageState:
         subdir, _ = self.environment.wrap_resolver.resolve(subp_name)
