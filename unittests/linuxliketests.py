@@ -1593,6 +1593,14 @@ class LinuxlikeTests(BasePlatformTests):
     def test_install_subdir_symlinks_with_default_umask_and_mode(self):
         self.install_subdir_invalid_symlinks('190 install_mode', 'sub1')
 
+    def test_install_follow_symlinks(self):
+        testdir = self.copy_srcdir(os.path.join(self.unit_test_dir, '148 install functions and follow symlinks'))
+        foo = Path(testdir) / 'foo'
+        (foo / 'link1').symlink_to('file1')
+        (foo / 'link2.h').symlink_to('file1')
+        self.init(testdir)
+        self.validate_install(testdir)
+
     @skipIfNoPkgconfigDep('gmodule-2.0')
     def test_ldflag_dedup(self):
         testdir = os.path.join(self.unit_test_dir, '51 ldflagdedup')

@@ -371,8 +371,9 @@ def platform_fix_name(fname: str, canonical_compiler: str, env: Environment) -> 
     return fname
 
 
-def validate_installed_files(installed_files: T.Sequence[InstalledFile], installdir: Path,
+def validate_installed_files(installed_files: T.Sequence[InstalledFile], installdir: str | os.PathLike,
                              compiler: Compiler, env: Environment) -> str:
+    installdir = Path(installdir)
     ret_msg = ''
     expected_raw: T.List[Path] = []
 
