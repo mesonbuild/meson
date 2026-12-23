@@ -787,11 +787,13 @@ class VisualStudioLikeCPPCompilerMixin(CompilerMixinBase):
         'vc++14': (True, 14),
         'vc++17': (True, 17),
         'vc++20': (True, 20),
+        'vc++23': (True, 23),
         'vc++latest': (True, "latest"),
         'c++11': (False, 11),
         'c++14': (False, 14),
         'c++17': (False, 17),
         'c++20': (False, 20),
+        'c++23': (False, 23),
         'c++latest': (False, "latest"),
     }
 
@@ -929,6 +931,9 @@ class VisualStudioCPPCompiler(CPP11AsCPP14Mixin, VisualStudioLikeCPPCompilerMixi
             cpp_stds.extend(['vc++14', 'c++17', 'vc++17'])
         if version_compare(self.version, '>=19.29'):
             cpp_stds.extend(['c++20', 'vc++20'])
+        # MSVC Build Tools 14.52 (Visual Studio 2026) and later
+        if version_compare(self.version, '>=19.52'):
+            cpp_stds.extend(['c++23', 'vc++23'])
         return self._get_options_impl(super().get_options(), cpp_stds)
 
     def get_option_std_args(self, target: BuildTarget, subproject: T.Optional[str] = None) -> T.List[str]:
@@ -962,7 +967,7 @@ class ClangClCPPCompiler(VisualStudioLikeCPPCompilerMixin, ClangClCompiler, CPPC
         ClangClCompiler.__init__(self, target)
 
     def get_options(self) -> 'MutableKeyedOptionDictType':
-        cpp_stds = list(self.VC_VERSION_MAP) + ['c++23', 'vc++23']
+        cpp_stds = list(self.VC_VERSION_MAP)
         return self._get_options_impl(super().get_options(), cpp_stds)
 
     def get_option_std_args(self, target: BuildTarget, subproject: T.Optional[str] = None) -> T.List[str]:
