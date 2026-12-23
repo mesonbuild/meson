@@ -113,7 +113,11 @@ class ConfigToolDependency(ExternalDependency):
                 # but y was required.
                 if not is_found:
                     tool = None
-            if best_match[1]:
+            if best_match[0] is not None and tool is None:
+                continue
+            if best_match[0] is None and tool is not None:
+                best_match = (tool, version)
+            elif best_match[1]:
                 if version_compare(version, '> {}'.format(best_match[1])):
                     best_match = (tool, version)
             else:
