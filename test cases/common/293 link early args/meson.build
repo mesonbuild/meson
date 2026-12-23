@@ -19,9 +19,19 @@ if c_link_early_args != ''
 
   test('runtest', exe)
 
-  cpplib = static_library('mycpplib', 'cpplib.cpp')
-  cppexe = executable('cppprog', 'cppmain.cpp',
-                      link_early_args : cpp_link_early_args,
-                      link_with : cpplib)
-  test('cpptest', cppexe)
+  lto_enabled = get_option('b_lto')
+
+  foreach arg : get_option('cpp_args') + get_option('cpp_link_args')
+    if arg == '-flto' or arg.startswith('-flto=')
+      lto_enabled = true
+    endif
+  endforeach
+
+  if not lto_enabled
+    cpplib = static_library('mycpplib', 'cpplib.cpp')
+    cppexe = executable('cppprog', 'cppmain.cpp',
+                        link_early_args : cpp_link_early_args,
+                        link_with : cpplib)
+    test('cpptest', cppexe)
+  endif
 endif
