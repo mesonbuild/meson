@@ -18,7 +18,7 @@ from ...interpreterbase import (
 
     InvalidArguments,
 )
-from ...interpreter.type_checking import STR_PARG, OBJ_OARG
+from ...interpreter.type_checking import STR_PARG, OBJ_OARG_KEEP
 
 if T.TYPE_CHECKING:
     from ...interpreterbase import TYPE_kwargs
@@ -68,7 +68,7 @@ class DictHolder(ObjectHolder[T.Dict[str, TYPE_var]], IterableObject):
         return [self.held_object[k] for k in self._keys_getter()]
 
     @noArgsFlattening
-    @TypedArgs('dict.get', pos_types=[STR_PARG], opt_types=[OBJ_OARG])
+    @TypedArgs('dict.get', pos_types=[STR_PARG], opt_types=[OBJ_OARG_KEEP])
     @InterpreterObject.method('get')
     def get_method(self, args: T.Tuple[str, T.Optional[TYPE_var]], kwargs: TYPE_kwargs) -> TYPE_var:
         if args[0] in self.held_object:

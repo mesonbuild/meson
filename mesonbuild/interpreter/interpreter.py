@@ -101,6 +101,7 @@ from .type_checking import (
     INT_OARG,
     INT_PARG,
     OBJ_OARG,
+    OBJ_OARG_KEEP,
     OBJ_PARG,
     OBJ_VARG,
     SRC_VARG,
@@ -4267,7 +4268,7 @@ class Interpreter(InterpreterBase, HoldableObject):
     @TypedArgs(
         'get_variable',
         pos_types=[PosArgInfo((str, Disabler, DefaultObject))],
-        opt_types=[OBJ_OARG],
+        opt_types=[OBJ_OARG_KEEP],
     )
     @noArgsFlattening
     @unholder_return
