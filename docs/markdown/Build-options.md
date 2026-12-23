@@ -75,6 +75,8 @@ This type is available since version 0.44.0
 ### Features
 
 A `feature` option has three states: `enabled`, `disabled` or `auto`.
+If no default value is supplied, then `auto` will be used.
+
 It is intended to be passed as a value for the `required` keyword
 argument of most functions. Currently supported in
 [[add_languages]],
