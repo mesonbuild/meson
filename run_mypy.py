@@ -18,6 +18,7 @@ additional = [
     'run_mypy.py',
     'run_project_tests.py',
     'run_single_test.py',
+    'run_tests.py',
     'tools',
     'docs/genrefman.py',
     'docs/refman',
