@@ -25,7 +25,7 @@ from ..interpreterbase import (PosArgInfo, OptArgInfo, VarArgInfo,
                                InterpreterException, InvalidArguments, InvalidCode)
 from ..interpreter.type_checking import (
     NoneType, ENV_KW, ENV_SEPARATOR_KW, PKGCONFIG_DEFINE_KW, TGT_VARG, STR_PARG,
-    OBJ_OARG, STR_OARG, INCLUDE_TYPE_VALIDATOR, STR_VARG_1, BOOL_PARG,
+    OBJ_OARG_KEEP, STR_OARG, INCLUDE_TYPE_VALIDATOR, STR_VARG_1, BOOL_PARG,
 )
 from ..dependencies import Dependency, ExternalLibrary, InternalDependency
 from ..programs import Program
@@ -920,7 +920,7 @@ class SubprojectHolder(MesonInterpreterObject):
                 ustr += f' Did you mean "{close_matches[0]}"?'
             raise InvalidArguments(ustr)
 
-    @TypedArgs('subproject.get_variable', pos_types=[STR_PARG], opt_types=[OBJ_OARG])
+    @TypedArgs('subproject.get_variable', pos_types=[STR_PARG], opt_types=[OBJ_OARG_KEEP])
     @noArgsFlattening
     @InterpreterObject.method('get_variable')
     def get_variable_method(self, args: T.Tuple[str, T.Optional[str]], kwargs: TYPE_kwargs) -> T.Union[TYPE_var, InterpreterObject]:
