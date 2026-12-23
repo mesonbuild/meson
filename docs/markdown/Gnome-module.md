@@ -80,6 +80,60 @@ executable(
 )
 ```
 
+### gnome.compile_blueprints()
+
+```meson
+# Compile blueprint files
+[[#@custom_tgt]] gnome.compile_blueprints(
+    # Keyword arguments:
+    sources            : [[#@array]][[[#@str]] | [[#@file]]]
+    preserve_path_from : [[#@str]]
+    minify             : [[#@bool]]
+    build_by_default   : [[#@bool]]
+    depend_files       : [[#@array]][[[#@str]] | [[#@file]]]
+    depends            : [[#@array]][[[#@build_tgt]] | [[#@custom_tgt]] | [[#@custom_idx]] | [[#@program]]]
+    extra_args         : [[#@array]][[[#@str]] | [[#@file]] | [[#@exe]] | [[#@program]]]
+)
+```
+
+*Since 1.13.0*
+
+This function compiles [Blueprint] files to XML.
+
+It takes one or more Blueprint (`.blp`) files and compiles them to an XML (`.ui`) file
+with the same file stem and relative path. Under the hood it calls the `blueprint-compiler` tool.
+
+It takes the following keyword arguments:
+
+| Name                 | Type | Description | Tags |
+|----------------------|------|-------------|------|
+| `sources`            | `[[#@array]][[[#@str]] \| [[#@file]]]` | The Blueprint (`.blp`) source files to compile | |
+| `preserve_path_from` | `[[#@str]]` | If given, specifies that the output files need to maintain their directory structure inside the build directory. The most common value for this is `meson.current_source_dir()`. With this value when a file called `subdir/one.blp` is processed it generates a file `{build directory}/subdir/one.ui` as opposed to `{build directory}/one.ui`. | |
+| `minify`             | `[[#@bool]]` | If `--minify` should be passed to `blueprint-compiler`. | `default = true` |
+| `build_by_default`   | `[[#@bool]]` | Causes, when set to `true`, to have this target be built by default, that is, when invoking plain `meson compile`, the default value is `true` for all built target types.  | `default = true` |
+| `depend_files`       | `[[#@array]][[[#@str]] \| [[#@file]]]` | Passed directly to `[[#custom_target]]` | |
+| `depends`            | `[[#@array]][[[#@build_tgt]] \| [[#@custom_tgt]] \| [[#@custom_idx]] \| [[#@program]]]` | Passed directly to `[[#custom_target]]` | |
+| `extra_args`         | `[[#@array]][[[#@str]] \| [[#@file]] \| [[#@exe]] \| [[#@program]]]` | Additional command line arguments to pass to `blueprint-compiler`.  | |
+
+Example:
+
+```meson
+gnome = [[#import]]('gnome')
+
+blueprint_files = [[#files]](
+    'ui/example-main-window.blp',
+    'ui/example-widget.blp',
+)
+blueprints = gnome.compile_blueprints(sources: blueprint_files)
+
+example_resources = gnome.compile_resources(
+    # [...]
+    dependencies: [blueprints],
+)
+```
+
+[blueprint]: https://gnome.pages.gitlab.gnome.org/blueprint-compiler/index.html
+
 ### gnome.generate_gir()
 
 Generates GObject introspection data.
