@@ -28,7 +28,6 @@ import tempfile
 import time
 import typing as T
 import collections
-import importlib.util
 
 # use lxml, if available, otherwise fallback to xml.etree
 try:
@@ -54,11 +53,11 @@ from mesonbuild.mesonlib import MachineChoice, Popen_safe, TemporaryDirectoryWin
 from mesonbuild.mlog import blue, bold, cyan, green, red, yellow, normal_green
 from mesonbuild.coredata import version as meson_version
 from mesonbuild.options import backendlist
-from mesonbuild.modules.python import PythonExternalProgram
 from run_tests import (
     get_fake_options, run_configure, get_meson_script, get_backend_commands,
     get_backend_args_for_dir, Backend,
     guess_backend, handle_meson_skip_test,
+    parse_installed_files, validate_installed_files,
 )
 
 
@@ -68,6 +67,7 @@ if T.TYPE_CHECKING:
 
     from mesonbuild._typing import Protocol
     from mesonbuild.compilers.compilers import Compiler, Language
+    from run_tests import InstalledFile
 
     class CompilerArgumentType(Protocol):
         cross_file: str
@@ -130,153 +130,6 @@ class TestResult(BaseException):
 
     def fail(self, msg: str) -> None:
         self.msg = msg
-
-python = PythonExternalProgram(sys.executable)
-python.sanity()
-
-class InstalledFile:
-    def __init__(self, raw: T.Dict[str, str]):
-        self.path = raw['file']
-        self.typ = raw['type']
-        self.platform = raw.get('platform', None)
-        self.language = raw.get('language', 'c')
-
-        version = raw.get('version', '')
-        if version:
-            self.version = version.split('.')
-        else:
-            # split on '' will return [''], we want an empty list though
-            self.version = []
-
-    def get_path(self, compiler: compilers.Compiler, env: environment.Environment) -> T.Optional[Path]:
-        p = Path(self.path)
-        canonical_compiler = compiler.get_id()
-        if ((canonical_compiler in ['clang-cl', 'intel-cl']) or
-                (env.machines.host.is_windows() and canonical_compiler in {'pgi', 'dmd', 'ldc'})):
-            canonical_compiler = 'msvc'
-
-        python_suffix = python.info['suffix']
-        python_limited_suffix = python.info['limited_api_suffix']
-        has_pdb = False
-        if self.language in {'c', 'cpp'}:
-            has_pdb = canonical_compiler == 'msvc'
-        elif self.language == 'd':
-            # dmd's optlink does not generate pdb files
-            has_pdb = env.coredata.compilers.host['d'].linker.id in {'link', 'lld-link'}
-
-        # Abort if the platform does not match
-        matches = {
-            'msvc': canonical_compiler == 'msvc',
-            'gcc': canonical_compiler != 'msvc',
-            'cygwin': env.machines.host.is_cygwin(),
-            '!cygwin': not env.machines.host.is_cygwin(),
-            'windows': env.machines.host.is_windows() or env.machines.host.is_cygwin(),
-            '!windows': not (env.machines.host.is_windows() or env.machines.host.is_cygwin()),
-        }.get(self.platform or '', True)
-        if not matches:
-            return None
-
-        # Handle the different types
-        if self.typ in {'py_implib', 'py_limited_implib', 'python_lib', 'python_limited_lib', 'python_file', 'python_bytecode'}:
-            val = p.as_posix()
-            val = val.replace('@PYTHON_PLATLIB@', python.platlib)
-            val = val.replace('@PYTHON_PURELIB@', python.purelib)
-            p = Path(val)
-            if self.typ == 'python_file':
-                return p
-            if self.typ == 'python_lib':
-                return p.with_suffix(python_suffix)
-            if self.typ == 'python_limited_lib':
-                return p.with_suffix(python_limited_suffix)
-            if self.typ == 'py_implib':
-                p = p.with_suffix(python_suffix)
-                if env.machines.host.is_windows() and canonical_compiler == 'msvc':
-                    return p.with_suffix('.lib')
-                elif env.machines.host.is_windows() or env.machines.host.is_cygwin():
-                    return p.with_suffix('.dll.a')
-                else:
-                    return None
-            if self.typ == 'py_limited_implib':
-                p = p.with_suffix(python_limited_suffix)
-                if env.machines.host.is_windows() and canonical_compiler == 'msvc':
-                    return p.with_suffix('.lib')
-                elif env.machines.host.is_windows() or env.machines.host.is_cygwin():
-                    return p.with_suffix('.dll.a')
-                else:
-                    return None
-            if self.typ == 'python_bytecode':
-                return p.parent / importlib.util.cache_from_source(p.name)
-        elif self.typ in {'file', 'dir', 'link'}:
-            return p
-        elif self.typ == 'shared_lib':
-            if env.machines.host.is_windows() or env.machines.host.is_cygwin():
-                # Windows only has foo.dll and foo-X.dll
-                if len(self.version) > 1:
-                    return None
-                if self.version:
-                    p = p.with_name('{}-{}'.format(p.name, self.version[0]))
-                return p.with_suffix('.dll')
-
-            p = p.with_name(f'lib{p.name}')
-            if env.machines.host.is_darwin():
-                # MacOS only has libfoo.dylib and libfoo.X.dylib
-                if len(self.version) > 1:
-                    return None
-
-                # pathlib.Path.with_suffix replaces, not appends
-                suffix = '.dylib'
-                if self.version:
-                    suffix = '.{}{}'.format(self.version[0], suffix)
-            else:
-                # pathlib.Path.with_suffix replaces, not appends
-                suffix = '.so'
-                if self.version:
-                    suffix = '{}.{}'.format(suffix, '.'.join(self.version))
-            return p.with_suffix(suffix)
-        elif self.typ == 'exe':
-            if 'mwcc' in canonical_compiler:
-                return p.with_suffix('.nef')
-            elif env.machines.host.is_windows() or env.machines.host.is_cygwin():
-                return p.with_suffix('.exe')
-        elif self.typ == 'pdb':
-            if self.version:
-                p = p.with_name('{}-{}'.format(p.name, self.version[0]))
-            return p.with_suffix('.pdb') if has_pdb else None
-        elif self.typ in {'implib', 'implibempty'}:
-            if env.machines.host.is_windows() and canonical_compiler == 'msvc':
-                # only MSVC doesn't generate empty implibs
-                if self.typ == 'implibempty' and compiler.get_id() == 'msvc':
-                    return None
-                return p.parent / (re.sub(r'^lib', '', p.name) + '.lib')
-            elif env.machines.host.is_windows() or env.machines.host.is_cygwin():
-                return p.with_suffix('.dll.a')
-            else:
-                return None
-        elif self.typ == 'expr':
-            return Path(platform_fix_name(p.as_posix(), canonical_compiler, env))
-        else:
-            raise RuntimeError(f'Invalid installed file type {self.typ}')
-
-        return p
-
-    def get_paths(self, compiler: compilers.Compiler, env: environment.Environment, installdir: Path) -> T.List[Path]:
-        p = self.get_path(compiler, env)
-        if not p:
-            return []
-        if self.typ == 'dir':
-            abs_p = installdir / p
-            if not abs_p.exists():
-                raise RuntimeError(f'{p} does not exist')
-            if not abs_p.is_dir():
-                raise RuntimeError(f'{p} is not a directory')
-            return [x.relative_to(installdir) for x in abs_p.rglob('*') if x.is_file() or x.is_symlink()]
-        elif self.typ == 'link':
-            abs_p = installdir / p
-            if not abs_p.is_symlink():
-                raise RuntimeError(f'{p} is not a symlink')
-            return [p]
-        else:
-            return [p]
 
 @functools.total_ordering
 class TestDef:
@@ -364,77 +217,6 @@ def setup_commands(optbackend: str) -> None:
     backend, backend_flags = guess_backend(optbackend, shutil.which('msbuild'))
     compile_commands, clean_commands, test_commands, install_commands, \
         uninstall_commands = get_backend_commands(backend, do_debug)
-
-# TODO try to eliminate or at least reduce this function
-def platform_fix_name(fname: str, canonical_compiler: str, env: environment.Environment) -> str:
-    if '?lib' in fname:
-        if env.machines.host.is_windows() and canonical_compiler == 'msvc':
-            fname = re.sub(r'lib/\?lib(.*)$', r'bin/\1', fname)
-            fname = re.sub(r'/\?lib/', r'/bin/', fname)
-        elif env.machines.host.is_windows():
-            fname = re.sub(r'lib/\?lib(.*)$', r'bin/lib\1', fname)
-            fname = re.sub(r'\?lib(.*)\.dll$', r'lib\1.dll', fname)
-            fname = re.sub(r'/\?lib/', r'/bin/', fname)
-        elif env.machines.host.is_cygwin():
-            fname = re.sub(r'lib/\?lib(.*)\.so$', r'bin/cyg\1.dll', fname)
-            fname = re.sub(r'lib/\?lib(.*)$', r'bin/cyg\1', fname)
-            fname = re.sub(r'\?lib(.*)\.dll$', r'cyg\1.dll', fname)
-            fname = re.sub(r'/\?lib/', r'/bin/', fname)
-        else:
-            fname = re.sub(r'\?lib', 'lib', fname)
-
-    if fname.endswith('?so'):
-        if env.machines.host.is_windows() and canonical_compiler == 'msvc':
-            fname = re.sub(r'lib/([^/]*)\?so$', r'bin/\1.dll', fname)
-            fname = re.sub(r'/(?:lib|)([^/]*?)\?so$', r'/\1.dll', fname)
-            return fname
-        elif env.machines.host.is_windows():
-            fname = re.sub(r'lib/([^/]*)\?so$', r'bin/\1.dll', fname)
-            fname = re.sub(r'/([^/]*?)\?so$', r'/\1.dll', fname)
-            return fname
-        elif env.machines.host.is_cygwin():
-            fname = re.sub(r'lib/([^/]*)\?so$', r'bin/\1.dll', fname)
-            fname = re.sub(r'/lib([^/]*?)\?so$', r'/cyg\1.dll', fname)
-            fname = re.sub(r'/([^/]*?)\?so$', r'/\1.dll', fname)
-            return fname
-        elif env.machines.host.is_darwin():
-            return fname[:-3] + '.dylib'
-        else:
-            return fname[:-3] + '.so'
-
-    return fname
-
-def parse_installed_files(test_def: T.Mapping[str, T.Any]) -> T.List[InstalledFile]:
-    return [InstalledFile(x) for x in test_def.get('installed', [])]
-
-def validate_installed_files(installed_files: T.Sequence[InstalledFile], installdir: Path,
-                             c_compiler: compilers.Compiler, env: environment.Environment) -> str:
-    ret_msg = ''
-    expected_raw: T.List[Path] = []
-
-    for i in installed_files:
-        try:
-            expected_raw += i.get_paths(c_compiler, env, installdir)
-        except RuntimeError as err:
-            ret_msg += f'Expected path error: {err}\n'
-    expected = {x: False for x in expected_raw}
-    found = [x.relative_to(installdir) for x in installdir.rglob('*') if x.is_file() or x.is_symlink()]
-    # Mark all found files as found and detect unexpected files
-    for fname in found:
-        if fname not in expected:
-            ret_msg += f'Extra file {fname} found.\n'
-            continue
-        expected[fname] = True
-    # Check if expected files were found
-    for p, f in expected.items():
-        if not f:
-            ret_msg += f'Expected file {p} missing.\n'
-    # List dir content on error
-    if ret_msg != '':
-        ret_msg += '\nInstall dir contents:\n'
-        for p in found:
-            ret_msg += f'  - {p}\n'
-    return ret_msg
 
 def validate_install(test: TestDef, installdir: Path, env: environment.Environment) -> str:
     c_compiler = all_compilers.host.get('c')
