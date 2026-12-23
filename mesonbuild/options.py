@@ -810,8 +810,14 @@ class OptionStore:
         # if that value comes from environment variables; e.g. <lang>_link_args
         # with $CFLAGS if the compiler acts as a linker driver
         self.extra_args_from_env: T.Dict[OptionKey, OptionKey] = {}
+        # Options that were set with set_from_configure_command() in this run.
+        self.new_options: T.Set[OptionKey] = set()
         # Class for host-aware path handling
         self.pure_path_class: T.Type[pathlib.PurePath] = pathlib.PurePath
+
+    def __getstate__(self) -> T.Dict[str, object]:
+        # Do not save the state that only applies to the current run.
+        return {**self.__dict__, 'new_options': set()}
 
     def set_host_machine(self, machine: MachineInfo) -> None:
         """Use the given MachineInfo for host-aware path handling."""
@@ -1143,6 +1149,7 @@ class OptionStore:
         if valstr is None:
             self._remove_user_option(key)
         else:
+            self.new_options.add(key)
             self.all_options[OptionSource.COMMAND_LINE][key] = valstr
 
     def set_from_configure_command(self, D_args: T.Dict[OptionKey, T.Optional[str]]) -> bool:
@@ -1499,7 +1506,19 @@ class OptionStore:
             try:
                 self.set_option(key, old_value)
             except MesonException:
-                self._warn_invalid_value(key)
+                will_be_set = False
+                if key in self.new_options:
+                    will_be_set = True
+                else:
+                    self._remove_user_option(key)
+                if subproject == '':
+                    if key.evolve(subproject=None) in self.new_options:
+                        will_be_set = True
+                    else:
+                        self._remove_user_option(key.evolve(subproject=None))
+
+                if not will_be_set:
+                    self._warn_invalid_value(key)
 
         # Find any extranious keys for this project and remove them
         potential_removed_keys = self.options.keys() - project_options.keys()
