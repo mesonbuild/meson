@@ -36,7 +36,7 @@ from mesonbuild.environment import EmptyCMDOptions, Environment
 from mesonbuild.envconfig import detect_machine_info
 from mesonbuild.tooldetect import detect_ninja
 from mesonbuild.coredata import version as meson_version
-from mesonbuild.options import backendlist
+from mesonbuild.options import OptionKey, backendlist
 from mesonbuild.mesonlib import setup_vsenv
 
 if T.TYPE_CHECKING:
@@ -133,13 +133,13 @@ def _using_intelcl() -> bool:
 
 # Fake classes and objects for mocking
 class FakeBuild:
-    def __init__(self, env):
+    def __init__(self, env: Environment):
         self.environment = env
         self.machine_map = env.machine_map
 
 def get_fake_options(prefix: str = '') -> SharedCMDOptions:
     opts = EmptyCMDOptions()
-    opts.cmd_line_options = {'prefix': prefix}
+    opts.cmd_line_options = {OptionKey('prefix'): prefix}
     return opts
 
 def get_fake_env(sdir: str = '', bdir: T.Optional[str] = None, prefix: str = '',
@@ -152,7 +152,7 @@ def get_fake_env(sdir: str = '', bdir: T.Optional[str] = None, prefix: str = '',
     clear_meson_configure_class_caches()
     return env
 
-def get_convincing_fake_env_and_cc(bdir, prefix):
+def get_convincing_fake_env_and_cc(bdir: str, prefix: str) -> T.Tuple[Environment, CCompiler]:
     '''
     Return a fake env and C compiler with the fake env
     machine info properly detected using that compiler.
@@ -160,6 +160,7 @@ def get_convincing_fake_env_and_cc(bdir, prefix):
     '''
     env = get_fake_env('', bdir, prefix)
     cc = detect_c_compiler(env, mesonlib.MachineChoice.HOST)
+    assert isinstance(cc, CCompiler) # for mypy
     # Detect machine info
     env.machines.host = detect_machine_info({'c':cc})
     return (env, cc)
@@ -216,7 +217,7 @@ def get_backend_args_for_dir(backend: Backend, builddir: str) -> T.List[str]:
         return [os.path.split(sln_name)[-1]]
     return []
 
-def find_vcxproj_with_target(builddir, target):
+def find_vcxproj_with_target(builddir: str, target: str) -> str:
     import re, fnmatch
     t, ext = os.path.splitext(target)
     if ext:
@@ -231,7 +232,7 @@ def find_vcxproj_with_target(builddir, target):
                     return f
     raise RuntimeError(f'No vcxproj matching {p!r} in {builddir!r}')
 
-def get_builddir_target_args(backend: Backend, builddir, target):
+def get_builddir_target_args(backend: Backend, builddir: str, target: str) -> T.List[str]:
     dir_args = []
     if not target:
         dir_args = get_backend_args_for_dir(backend, builddir)
@@ -319,7 +320,7 @@ def run_configure(commandlist: T.List[str], env: T.Optional[T.Dict[str, str]] = 
         return (False, run_configure_external(meson_exe + commandlist, env=env))
     return (True, run_configure_inprocess(commandlist, env=env, catch_exception=catch_exception))
 
-def print_system_info():
+def print_system_info() -> None:
     print(mlog.bold('System information.'))
     print('Architecture:', platform.architecture())
     print('Machine:', platform.machine())
@@ -329,11 +330,11 @@ def print_system_info():
     print('')
     print(flush=True)
 
-def subprocess_call(cmd, **kwargs):
+def subprocess_call(cmd: T.List[str], **kwargs: T.Any) -> int:
     print(f'$ {mesonlib.join_args(cmd)}')
     return subprocess.call(cmd, **kwargs)
 
-def main():
+def main() -> int:
     print_system_info()
     parser = argparse.ArgumentParser()
     parser.add_argument('--backend', default=None, dest='backend',
