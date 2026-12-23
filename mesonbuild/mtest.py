@@ -30,16 +30,17 @@ import unicodedata
 import xml.etree.ElementTree as et
 
 from . import build
+from . import environment
 from . import tooldetect
 from . import mlog
 from .coredata import MesonVersionMismatchException, major_versions_differ
 from .coredata import version as coredata_version
 from .mesonlib import (MesonException, OrderedSet, RealPathAction,
                        get_wine_shortpath, join_args, split_args, setup_vsenv,
-                       determine_worker_count)
+                       determine_worker_count, load_introspection)
 from .options import OptionKey
 from .programs import ExternalProgram
-from .backend.backends import TestProtocol, TestSerialisation
+from .backend.backends import TestData, TestProtocol, TestSerialisation
 
 if T.TYPE_CHECKING:
     TYPE_TAPResult = T.Union['TAPParser.Test',
@@ -1313,17 +1314,17 @@ async def read_decode(reader: asyncio.StreamReader,
         if queue:
             await queue.put(None)
 
-def check_testdata(objs: T.List[TestSerialisation]) -> T.List[TestSerialisation]:
-    if not isinstance(objs, list):
+def check_testdata(data: TestData) -> TestData:
+    if not isinstance(data, TestData) or not isinstance(data.tests, list):
         raise MesonVersionMismatchException('<unknown>', coredata_version)
-    for obj in objs:
+    for obj in data.tests:
         if not isinstance(obj, TestSerialisation):
             raise MesonVersionMismatchException('<unknown>', coredata_version)
         if not hasattr(obj, 'version'):
             raise MesonVersionMismatchException('<unknown>', coredata_version)
         if major_versions_differ(obj.version, coredata_version):
             raise MesonVersionMismatchException(obj.version, coredata_version)
-    return objs
+    return data
 
 # Custom waiting primitives for asyncio
 
@@ -1836,17 +1837,18 @@ class TestHarness:
                     if ret.returncode != 0:
                         raise TestException(f'Could not configure {self.options.wd!r}')
 
-            self.build_data = build.load(os.getcwd())
-            if not self.options.setup:
-                self.options.setup = self.build_data.test_setup_default_name
             if self.options.benchmark:
-                self.tests = self.load_tests('meson_benchmark_setup.dat')
+                self.test_data = self.load_tests('meson_benchmark_setup.dat')
             else:
-                self.tests = self.load_tests('meson_test_setup.dat')
+                self.test_data = self.load_tests('meson_test_setup.dat')
+            self.tests = self.test_data.tests
+            self.project_name = load_introspection('.', 'projectinfo')['descriptive_name']
+            if not self.options.setup:
+                self.options.setup = self.test_data.default_setup
         finally:
             os.chdir(startdir)
 
-    def load_tests(self, file_name: str) -> T.List[TestSerialisation]:
+    def load_tests(self, file_name: str) -> TestData:
         datafile = Path('meson-private') / file_name
         if not datafile.is_file():
             raise TestException(f'Directory {self.options.wd!r} does not seem to be a Meson build directory.')
@@ -1867,14 +1869,14 @@ class TestHarness:
 
     def get_test_setup(self, test: T.Optional[TestSerialisation]) -> build.TestSetup:
         if ':' in self.options.setup:
-            if self.options.setup not in self.build_data.test_setups:
+            if self.options.setup not in self.test_data.setups:
                 sys.exit(f"Unknown test setup '{self.options.setup}'.")
-            return self.build_data.test_setups[self.options.setup]
+            return self.test_data.setups[self.options.setup]
         else:
             full_name = test.project_name + ":" + self.options.setup
-            if full_name not in self.build_data.test_setups:
+            if full_name not in self.test_data.setups:
                 sys.exit(f"Test setup '{self.options.setup}' not found from project '{test.project_name}'.")
-            return self.build_data.test_setups[full_name]
+            return self.test_data.setups[full_name]
 
     def merge_setup_options(self, options: argparse.Namespace, test: TestSerialisation) -> T.Dict[str, str]:
         current = self.get_test_setup(test)
@@ -2080,7 +2082,7 @@ class TestHarness:
         # Accept both --exclude name and --exclude subproject:name.
         # For the main project, we also accept 'name' without qualification
         # for convenience.
-        if self.build_data.project_name == test.project_name and test.name in excluded_tests:
+        if self.project_name == test.project_name and test.name in excluded_tests:
             return False
         if f'{test.project_name}:{test.name}' in excluded_tests:
             return False
@@ -2360,9 +2362,7 @@ def rebuild_deps(ninja: T.List[str], wd: str, tests: T.List[TestSerialisation], 
 
     targets: T.Set[str] = set()
     if tests:
-        targets_file = os.path.join(wd, 'meson-info/intro-targets.json')
-        with open(targets_file, encoding='utf-8') as fp:
-            targets_info = json.load(fp)
+        targets_info = load_introspection(wd, 'targets')
 
         depends: T.Set[str] = set()
         intro_targets: T.Dict[str, T.List[str]] = {}
@@ -2422,12 +2422,12 @@ def run(options: argparse.Namespace) -> int:
             print(f'Could not find requested program: {check_bin!r}')
             return 1
 
-    b = build.load(options.wd)
-    need_vsenv = T.cast('bool', b.environment.coredata.optstore.get_value_for(OptionKey('vsenv')))
+    env = environment.load(options.wd)
+    need_vsenv = T.cast('bool', env.coredata.optstore.get_value_for(OptionKey('vsenv')))
     setup_vsenv(need_vsenv)
 
     if not options.no_rebuild:
-        backend = b.environment.coredata.optstore.get_value_for(OptionKey('backend'))
+        backend = env.coredata.optstore.get_value_for(OptionKey('backend'))
         if backend == 'none':
             # nothing to build...
             options.no_rebuild = True

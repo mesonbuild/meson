@@ -23,5 +23,3 @@ class NoneBackend(Backend):
         if self.build.get_targets():
             raise MesonBugException('None backend cannot generate target rules, but should have failed earlier.')
         mlog.log('Generating simple install-only backend')
-        self.serialize_tests()
-        self.create_install_data_files()

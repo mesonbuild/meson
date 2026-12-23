@@ -15,7 +15,7 @@ import re
 from glob import glob
 import typing as T
 
-from mesonbuild import build, mesonlib, mlog
+from mesonbuild import environment, mesonlib, mlog
 from mesonbuild.coredata import FORBIDDEN_TARGET_NAMES
 from mesonbuild.tooldetect import detect_ninja
 from mesonbuild.templates.mesontemplates import create_meson_build
@@ -190,8 +190,8 @@ def run(options: Arguments) -> int:
         if ret.returncode:
             raise SystemExit
 
-        b = build.load(options.builddir)
-        need_vsenv = T.cast('bool', b.environment.coredata.optstore.get_value_for(OptionKey('vsenv')))
+        env = environment.load(options.builddir)
+        need_vsenv = T.cast('bool', env.coredata.optstore.get_value_for(OptionKey('vsenv')))
         vsenv_active = mesonlib.setup_vsenv(need_vsenv)
         if vsenv_active:
             mlog.log(mlog.green('INFO:'), 'automatically activated MSVC compiler environment')

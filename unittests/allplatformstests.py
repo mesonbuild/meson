@@ -3502,8 +3502,8 @@ class AllPlatformTests(BasePlatformTests):
         shutil.move(oldbuilddir, self.builddir)
         out = self.init(testdir, extra_args=['--reconfigure'])
         self.assertIn('opt1 val1', out)
-        b = mesonbuild.build.load(self.builddir)
-        self.assertEqual(b.environment.get_build_dir(), self.builddir)
+        env = mesonbuild.environment.load(self.builddir)
+        self.assertEqual(env.get_build_dir(), self.builddir)
 
     def test_reconfigure(self):
         testdir = os.path.join(self.unit_test_dir, '47 reconfigure')
@@ -5695,6 +5695,30 @@ class AllPlatformTests(BasePlatformTests):
             # holds on to the git files so cleaning up the dir
             # fails sometimes.
             pass
+
+    @skip_if_not_language('rust')
+    @skipIfNoExecutable('rustdoc')
+    def test_rustdoc_subproject(self) -> None:
+        if self.backend is not Backend.ninja:
+            raise SkipTest('Rust is only supported with ninja currently')
+        with tempfile.TemporaryDirectory() as tmpdir:
+            testdir = os.path.join(tmpdir, 'a')
+            os.makedirs(os.path.join(testdir, 'subprojects', 'sub'))
+            with open(os.path.join(testdir, 'meson.build'), 'w', encoding='utf-8') as f:
+                f.write("project('main', 'rust')\n"
+                        "sub = subproject('sub')\n"
+                        "static_library('maincrate', 'main.rs')\n")
+            with open(os.path.join(testdir, 'main.rs'), 'w', encoding='utf-8') as f:
+                f.write('/// Documented.\npub fn main_fn() {}\n')
+            with open(os.path.join(testdir, 'subprojects', 'sub', 'meson.build'), 'w', encoding='utf-8') as f:
+                f.write("project('sub', 'rust')\n"
+                        "static_library('subcrate', 'sub.rs')\n")
+            with open(os.path.join(testdir, 'subprojects', 'sub', 'sub.rs'), 'w', encoding='utf-8') as f:
+                f.write('/// Documented.\npub fn sub_fn() {}\n')
+            self.init(testdir)
+            self.build('rustdoc')
+            self.assertTrue(os.path.isdir(os.path.join(self.builddir, 'doc', 'maincrate')))
+            self.assertTrue(os.path.isdir(os.path.join(self.builddir, 'doc', 'subcrate')))
 
     @skip_if_not_language('rust')
     @skipIfNoExecutable('clippy-driver')
