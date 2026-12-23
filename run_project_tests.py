@@ -404,16 +404,15 @@ def platform_fix_name(fname: str, canonical_compiler: str, env: environment.Envi
 
     return fname
 
-def validate_install(test: TestDef, installdir: Path, env: environment.Environment) -> str:
+def parse_installed_files(test_def: T.Mapping[str, T.Any]) -> T.List[InstalledFile]:
+    return [InstalledFile(x) for x in test_def.get('installed', [])]
+
+def validate_installed_files(installed_files: T.Sequence[InstalledFile], installdir: Path,
+                             c_compiler: compilers.Compiler, env: environment.Environment) -> str:
     ret_msg = ''
     expected_raw: T.List[Path] = []
-    c_compiler = all_compilers.host.get('c')
 
-    # We cannot do validation without a C compiler for the host
-    if c_compiler is None:
-        return None
-
-    for i in test.installed_files:
+    for i in installed_files:
         try:
             expected_raw += i.get_paths(c_compiler, env, installdir)
         except RuntimeError as err:
@@ -436,6 +435,15 @@ def validate_install(test: TestDef, installdir: Path, env: environment.Environme
         for p in found:
             ret_msg += f'  - {p}\n'
     return ret_msg
+
+def validate_install(test: TestDef, installdir: Path, env: environment.Environment) -> str:
+    c_compiler = all_compilers.host.get('c')
+
+    # We cannot do validation without a C compiler for the host
+    if c_compiler is None:
+        return None
+
+    return validate_installed_files(test.installed_files, installdir, c_compiler, env)
 
 def log_text_file(logfile: T.TextIO, testdir: Path, result: TestResult) -> None:
     logfile.write('%s\nstdout\n\n---\n' % testdir.as_posix())
@@ -858,9 +866,7 @@ def load_test_json(t: TestDef, c: TestCategory) -> T.List[TestDef]:
             env[key] = val
 
     # Handle installed files
-    installed: T.List[InstalledFile] = []
-    if 'installed' in test_def:
-        installed = [InstalledFile(x) for x in test_def['installed']]
+    installed = parse_installed_files(test_def)
 
     # Handle expected output
     stdout = test_def.get('stdout', [])
