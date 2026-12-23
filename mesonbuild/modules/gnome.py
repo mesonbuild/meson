@@ -644,12 +644,11 @@ class GnomeModule(ExtensionModule):
 
     def _get_link_args(self, state: 'ModuleState',
                        lib: T.Union[build.SharedLibrary, build.StaticLibrary, build.BothLibraries],
-                       depends: T.Sequence[TargetDepends],
                        include_rpath: bool = False,
                        use_gir_args: bool = False
-                       ) -> T.Tuple[T.List[str], T.List[TargetDepends]]:
+                       ) -> T.Tuple[T.List[str], T.Optional[TargetDepends]]:
         link_command: T.List[str] = []
-        new_depends = list(depends)
+        dependency_edge = None
         if isinstance(lib, build.BothLibraries):
             lib = lib.get_default_object()
         # Construct link args
@@ -658,7 +657,7 @@ class GnomeModule(ExtensionModule):
             link_command.append('-L' + libdir)
             if include_rpath:
                 link_command.append('-Wl,-rpath,' + libdir)
-            new_depends.append(lib)
+            dependency_edge = lib
             # Needed for the following binutils bug:
             # https://github.com/mesonbuild/meson/issues/1911
             # However, g-ir-scanner does not understand -Wl,-rpath
@@ -672,26 +671,24 @@ class GnomeModule(ExtensionModule):
             link_command.append('--extra-library=' + lib.name)
         else:
             link_command.append('-l' + lib.name)
-        return link_command, new_depends
+        return link_command, dependency_edge
 
     def _get_dependencies_flags_raw(
             self, deps: T.Sequence[T.Union['Dependency', build.BuildTargetProto]],
             state: 'ModuleState',
-            depends: T.Sequence[TargetDepends],
             include_rpath: bool,
             use_gir_args: bool,
             ) -> T.Tuple[OrderedSet[str], OrderedSet[T.Union[str, T.Tuple[str, str]]], OrderedSet[T.Union[str, T.Tuple[str, str]]], OrderedSet[str],
-                         T.List[TargetDepends]]:
+                         OrderedSet[TargetDepends]]:
         cflags: OrderedSet[str] = OrderedSet()
         # External linker flags that can't be de-duped reliably because they
         # require two args in order, such as -framework AVFoundation will be stored as a tuple.
         internal_ldflags: OrderedSet[T.Union[str, T.Tuple[str, str]]] = OrderedSet()
         external_ldflags: OrderedSet[T.Union[str, T.Tuple[str, str]]] = OrderedSet()
         gi_includes: OrderedSet[str] = OrderedSet()
-        deps = mesonlib.listify(deps)
-        depends = list(depends)
+        depends: OrderedSet[TargetDepends] = OrderedSet()
 
-        for dep in deps:
+        for dep in mesonlib.listify(deps):
             if isinstance(dep, Dependency):
                 girdir = dep.get_variable(pkgconfig='girdir', internal='girdir', default_value='')
                 if girdir:
@@ -704,26 +701,27 @@ class GnomeModule(ExtensionModule):
                     if isinstance(lib, build.BothLibraries):
                         lib = lib.get_default_object()
                     if isinstance(lib, build.SharedLibrary):
-                        _ld, depends = self._get_link_args(state, lib, depends, include_rpath)
+                        _ld, dep_edge = self._get_link_args(state, lib, include_rpath)
                         internal_ldflags.update(_ld)
-                        libdepflags = self._get_dependencies_flags_raw(lib.get_external_deps(), state, depends, include_rpath,
-                                                                       use_gir_args)
+                        if dep_edge is not None:
+                            depends.add(dep_edge)
+                        libdepflags = self._get_dependencies_flags_raw(lib.get_external_deps(), state, include_rpath, use_gir_args)
                         cflags.update(libdepflags[0])
                         internal_ldflags.update(libdepflags[1])
                         external_ldflags.update(libdepflags[2])
                         gi_includes.update(libdepflags[3])
-                        depends = libdepflags[4]
-                extdepflags = self._get_dependencies_flags_raw(dep.ext_deps, state, depends, include_rpath,
-                                                               use_gir_args)
+                        depends.update(libdepflags[4])
+                extdepflags = self._get_dependencies_flags_raw(dep.ext_deps, state, include_rpath, use_gir_args)
                 cflags.update(extdepflags[0])
                 internal_ldflags.update(extdepflags[1])
                 external_ldflags.update(extdepflags[2])
                 gi_includes.update(extdepflags[3])
-                depends = extdepflags[4]
+                depends.update(extdepflags[4])
                 for source in dep.sources:
                     if isinstance(source, GirTarget):
                         gi_includes.update([os.path.join(state.environment.get_build_dir(),
                                             source.get_builddir())])
+                        depends.add(source)
             # This should be any dependency other than an internal one.
             elif isinstance(dep, Dependency):
                 cflags.update(dep.get_compile_args())
@@ -752,7 +750,19 @@ class GnomeModule(ExtensionModule):
                         external_ldflags.update([flag])
             elif isinstance(dep, (build.StaticLibrary, build.SharedLibrary)):
                 cflags.update(state.get_include_args(dep.get_include_dirs()))
-                depends.append(dep)
+                depends.add(dep)
+                # We implicitly pick up gi include directories from any library in
+                # our dependency tree, by looking at its sources. If the library has a
+                # dependency on an internal dependency with attached GIR,
+                # BuildTarget.process_sourcelist it going to add that to its generated
+                # during object initialization. We pick it up from there, in case the
+                # user only specified a gi-include as a string and did not add the it
+                # as a dependency.
+                for source in dep.generated:
+                    if isinstance(source, GirTarget):
+                        gi_includes.update([os.path.join(state.environment.get_build_dir(),
+                                            source.get_builddir())])
+                        depends.add(source)
             else:
                 mlog.log(f'dependency {dep!r} not handled to build gir files')
                 continue
@@ -772,13 +782,12 @@ class GnomeModule(ExtensionModule):
     def _get_dependencies_flags(
             self, deps: T.Sequence[T.Union['Dependency', build.BuildTargetProto]],
             state: 'ModuleState',
-            depends: T.Sequence[TargetDepends],
             include_rpath: bool = False,
             use_gir_args: bool = False,
             ) -> T.Tuple[OrderedSet[str], T.List[str], T.List[str], OrderedSet[str],
-                         T.List[TargetDepends]]:
+                         OrderedSet[TargetDepends]]:
 
-        cflags, internal_ldflags_raw, external_ldflags_raw, gi_includes, new_depends = self._get_dependencies_flags_raw(deps, state, depends, include_rpath, use_gir_args)
+        cflags, internal_ldflags_raw, external_ldflags_raw, gi_includes, depends = self._get_dependencies_flags_raw(deps, state, include_rpath, use_gir_args)
         internal_ldflags: T.List[str] = []
         external_ldflags: T.List[str] = []
 
@@ -794,7 +803,7 @@ class GnomeModule(ExtensionModule):
             else:
                 external_ldflags.extend(ldflag)
 
-        return cflags, internal_ldflags, external_ldflags, gi_includes, new_depends
+        return cflags, internal_ldflags, external_ldflags, gi_includes, depends
 
     def _unwrap_gir_target(self, girtarget: T.Union[Executable, build.StaticLibrary, build.SharedLibrary], state: 'ModuleState'
                            ) -> T.Union[Executable, build.StaticLibrary, build.SharedLibrary]:
@@ -1094,47 +1103,6 @@ class GnomeModule(ExtensionModule):
         )
 
     @staticmethod
-    def _gather_typelib_includes_and_update_depends(
-            state: 'ModuleState',
-            deps: T.Sequence[T.Union[Dependency, build.BuildTargetProto]],
-            depends: T.Sequence[TargetDepends]
-            ) -> T.Tuple[T.List[str], T.List[TargetDepends]]:
-        # Need to recursively add deps on GirTarget sources from our
-        # dependencies and also find the include directories needed for the
-        # typelib generation custom target below.
-        typelib_includes: T.List[str] = []
-        new_depends = list(depends)
-        for dep in deps:
-            # Add a dependency on each GirTarget listed in dependencies and add
-            # the directory where it will be generated to the typelib includes
-            if isinstance(dep, InternalDependency):
-                for source in dep.sources:
-                    if isinstance(source, GirTarget) and source not in depends:
-                        new_depends.append(source)
-                        subdir = os.path.join(state.environment.get_build_dir(),
-                                              source.get_builddir())
-                        if subdir not in typelib_includes:
-                            typelib_includes.append(subdir)
-            # Do the same, but for dependencies of dependencies. These are
-            # stored in the list of generated sources for each link dep (from
-            # girtarget.get_all_link_deps() above).
-            # FIXME: Store this in the original form from declare_dependency()
-            # so it can be used here directly.
-            elif isinstance(dep, build.SharedLibrary):
-                for g_source in dep.generated:
-                    if isinstance(g_source, GirTarget):
-                        subdir = os.path.join(state.environment.get_build_dir(),
-                                              g_source.get_builddir())
-                        if subdir not in typelib_includes:
-                            typelib_includes.append(subdir)
-            if isinstance(dep, Dependency):
-                girdir = dep.get_variable(pkgconfig='girdir', internal='girdir', default_value='')
-                assert isinstance(girdir, str), 'for mypy'
-                if girdir and girdir not in typelib_includes:
-                    typelib_includes.append(girdir)
-        return typelib_includes, new_depends
-
-    @staticmethod
     def _get_external_args_for_langs(state: 'ModuleState', langs: T.List[str]) -> T.List[str]:
         ret: T.List[str] = []
         for lang in langs:
@@ -1212,23 +1180,22 @@ class GnomeModule(ExtensionModule):
         srcdir = os.path.join(state.environment.get_source_dir(), state.subdir)
         builddir = os.path.join(state.environment.get_build_dir(), state.current_build_dir)
 
-        depends: T.List[TargetDepends] = []
+        depends: OrderedSet[TargetDepends] = OrderedSet()
         # hack - this cast represents how sources are defined for the
         # dependency in gobject-introspection's gir/meson.build
-        depends.extend(T.cast('T.List[CustomTarget]', gir_dep.sources))
-        depends.extend(girtargets)
+        depends.update(T.cast('T.List[CustomTarget]', gir_dep.sources))
+        depends.update(girtargets)
 
         langs_compilers = self._get_girtargets_langs_compilers(girtargets)
         cflags, internal_ldflags, external_ldflags = self._get_langs_compilers_flags(state, langs_compilers)
         deps = self._get_gir_targets_deps(girtargets)
         deps += kwargs['dependencies']
         deps += [gir_dep]
-        typelib_includes, depends = self._gather_typelib_includes_and_update_depends(state, deps, depends)
         # ldflags will be misinterpreted by gir scanner (showing
         # spurious dependencies) but building GStreamer fails if they
         # are not used here.
-        dep_cflags, dep_internal_ldflags, dep_external_ldflags, gi_includes, depends = \
-            self._get_dependencies_flags(deps, state, depends, use_gir_args=True)
+        dep_cflags, dep_internal_ldflags, dep_external_ldflags, gi_includes, dep_depends = \
+            self._get_dependencies_flags(deps, state, use_gir_args=True)
         scan_cflags = []
         scan_cflags += list(self._get_scanner_cflags(cflags))
         scan_cflags += list(self._get_scanner_cflags(dep_cflags))
@@ -1243,6 +1210,7 @@ class GnomeModule(ExtensionModule):
         for cli_flags, env_flags in (self._get_scanner_ldflags(external_ldflags), self._get_scanner_ldflags(dep_external_ldflags)):
             scan_external_ldflags += cli_flags
             scan_env_ldflags += env_flags
+        depends.update(dep_depends)
         girtargets_inc_dirs = self._get_gir_targets_inc_dirs(girtargets)
         inc_dirs = kwargs['include_directories']
 
@@ -1261,12 +1229,14 @@ class GnomeModule(ExtensionModule):
         scan_command += state.get_include_args(girtargets_inc_dirs)
         scan_command += ['--filelist=' + self._make_gir_filelist(state, srcdir, ns, nsversion, girtargets, libsources)]
         for l in kwargs['link_with']:
-            _cflags, depends = self._get_link_args(state, l, depends, use_gir_args=True)
+            _cflags, dep_edge = self._get_link_args(state, l, use_gir_args=True)
             scan_command.extend(_cflags)
+            if dep_edge is not None:
+                depends.add(dep_edge)
         _cmd, _ginc, _deps = self._scan_include(state, kwargs['includes'])
         scan_command.extend(_cmd)
         gir_inc_dirs.extend(_ginc)
-        depends.extend(_deps)
+        depends.update(_deps)
 
         scan_command += [f'--symbol-prefix={p}' for p in kwargs['symbol_prefix']]
         scan_command += [f'--identifier-prefix={p}' for p in kwargs['identifier_prefix']]
@@ -1308,7 +1278,7 @@ class GnomeModule(ExtensionModule):
                 generated_files.append(f)
 
         scan_target = self._make_gir_target(
-            state, girfile, scan_command, generated_files, depend_files, depends,
+            state, girfile, scan_command, generated_files, depend_files, list(depends),
             scan_env_ldflags, kwargs)
 
         typelib_output = f'{ns}-{nsversion}.typelib'
@@ -1316,7 +1286,7 @@ class GnomeModule(ExtensionModule):
         typelib_cmd = [gicompiler, scan_target, '--output', '@OUTPUT@']
         typelib_cmd += state.get_include_args(gir_inc_dirs, prefix='--includedir=')
 
-        for incdir in typelib_includes:
+        for incdir in gi_includes:
             typelib_cmd += ["--includedir=" + incdir]
 
         typelib_target = self._make_typelib_target(
@@ -1592,11 +1562,11 @@ class GnomeModule(ExtensionModule):
         t_args.append(f'--mkdbargs={"@@".join(kwargs["mkdb_args"])}')
         t_args.append(f'--html-assets={"@@".join(abs_filenames(kwargs["html_assets"]))}')
 
-        depends: T.List['build.GeneratedTypes'] = []
+        depends: OrderedSet[TargetDepends] = OrderedSet()
         content_files: list[str] = []
         for s in kwargs['content_files']:
             if isinstance(s, (CustomTarget, CustomTargetIndex)):
-                depends.append(s)
+                depends.add(s)
                 content_files.extend(os.path.join(state.environment.get_build_dir(),
                                                   state.backend.get_target_dir(s), o)
                                      for o in s.get_outputs())
@@ -1604,7 +1574,7 @@ class GnomeModule(ExtensionModule):
                 content_files.append(s.absolute_path(state.environment.get_source_dir(),
                                                      state.environment.get_build_dir()))
             elif isinstance(s, GeneratedList):
-                depends.append(s)
+                depends.add(s)
                 content_files.extend(os.path.join(state.environment.get_source_dir(),
                                                   state.subdir, gen_src)
                                      for gen_src in s.get_outputs())
@@ -1617,10 +1587,10 @@ class GnomeModule(ExtensionModule):
         t_args.append(f'--expand-content-files={"@@".join(abs_filenames(kwargs["expand_content_files"]))}')
         t_args.append(f'--ignore-headers={"@@".join(kwargs["ignore_headers"])}')
         t_args.append(f'--installdir={"@@".join(kwargs["install_dir"])}')
-        build_args, new_depends = self._get_build_args(kwargs['c_args'], kwargs['include_directories'],
-                                                       kwargs['dependencies'], state, depends)
+        build_args, build_depends = self._get_build_args(kwargs['c_args'], kwargs['include_directories'],
+                                                         kwargs['dependencies'], state)
         t_args.extend(build_args)
-        new_depends.extend(depends)
+        depends.update(build_depends)
         custom_target = CustomTarget(
             targetname,
             state.subdir,
@@ -1630,7 +1600,7 @@ class GnomeModule(ExtensionModule):
             [f'{modulename}-decl.txt'],
             state.current_build_project,
             build_always_stale=True,
-            extra_depends=new_depends,
+            extra_depends=list(depends),
             description='Generating gtkdoc {}',
         )
         alias_target = build.AliasTarget(targetname, [custom_target], state.subdir,
@@ -1649,13 +1619,12 @@ class GnomeModule(ExtensionModule):
 
     def _get_build_args(self, c_args: T.List[str], inc_dirs: T.List[T.Union[str, build.IncludeDirs]],
                         deps: T.List[T.Union[Dependency, build.SharedLibrary, build.StaticLibrary]],
-                        state: 'ModuleState',
-                        depends: T.Sequence[T.Union[build.BuildTarget, 'build.GeneratedTypes']]) -> T.Tuple[
-                                T.List[str], T.List[TargetDepends]]:
+                        state: 'ModuleState') -> T.Tuple[
+                                T.List[str], OrderedSet[TargetDepends]]:
         args: T.List[str] = []
         cflags = c_args.copy()
-        deps_cflags, internal_ldflags, external_ldflags, _gi_includes, new_depends = \
-            self._get_dependencies_flags(deps, state, depends, include_rpath=True)
+        deps_cflags, internal_ldflags, external_ldflags, _gi_includes, depends = \
+            self._get_dependencies_flags(deps, state, include_rpath=True)
 
         cflags.extend(deps_cflags)
         cflags.extend(state.get_include_args(inc_dirs))
@@ -1679,7 +1648,7 @@ class GnomeModule(ExtensionModule):
         if ldflags:
             args += ['--ldflags=%s' % join_args(ldflags)]
 
-        return args, new_depends
+        return args, depends
 
     @TypedArgs('gnome.gtkdoc_html_dir', pos_types=[STR_PARG])
     def gtkdoc_html_dir(self, state: 'ModuleState', args: T.Tuple[str], kwargs: 'TYPE_kwargs') -> str:
