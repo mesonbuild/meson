@@ -15,12 +15,13 @@ import typing as T
 
 from ... import arglist
 from ... import mesonlib
-from mesonbuild.compilers.compilers import CompileCheckMode
+from mesonbuild.compilers.compilers import CompileCheckMode, PrefixArgumentLinkerOptionStyle
 from ...options import OptionKey
-from mesonbuild.linkers.linkers import ClangClDynamicLinker, MSVCDynamicLinker
+from mesonbuild.linkers.linkers import ClangClDynamicLinker, MSVCDynamicLinker, VisualStudioLikeLinkerMixin
 
 if T.TYPE_CHECKING:
     from ...build import BuildTarget
+    from ...envconfig import MachineInfo
     from .clike import CLikeCompiler as Compiler
 else:
     # This is a bit clever, for mypy we pretend that these mixins descend from
@@ -193,6 +194,17 @@ class VisualStudioLikeCompiler(Compiler, metaclass=mesonlib.SimpleABC):
         return args
 
     def linker_to_compiler_args(self, args: T.List[str]) -> T.List[str]:
+        if self._linker_driven_by_compiler():
+            # Linker args are already wrapped for the driver, so no /link
+            result: T.List[str] = []
+            for arg in args:
+                if arg == '/link':
+                    continue
+                if arg.startswith('-Wl,'):
+                    result += self._wrap_for_driver(arg[4:].split(','))
+                else:
+                    result.append(arg)
+            return result
         return ['/link'] + [arg for arg in args if arg != '/link']
 
     def get_pic_args(self) -> T.List[str]:
@@ -218,7 +230,8 @@ class VisualStudioLikeCompiler(Compiler, metaclass=mesonlib.SimpleABC):
         return f'/I{path}'
 
     @classmethod
-    def unix_args_to_native(cls, args: T.List[str]) -> T.List[str]:
+    def _unix_args_to_native(cls, args: T.List[str], info: T.Optional[MachineInfo]) -> T.List[str]:
+        # info is unused, VisualStudioLinker calls this without one.
         result: T.List[str] = []
         prev = None
         for i in args:
@@ -265,6 +278,58 @@ class VisualStudioLikeCompiler(Compiler, metaclass=mesonlib.SimpleABC):
                     pass
             result.append(i)
         return result
+
+    def _linker_driven_by_compiler(self) -> bool:
+        """Whether <lang>_ld names the compiler, which then runs the linker."""
+        return isinstance(self.linker, VisualStudioLikeLinkerMixin) and self.linker.invoked_by_compiler()
+
+    @classmethod
+    def _wrap_for_driver(cls, args: T.List[str]) -> T.List[str]:
+        assert cls.LINKER_OPTION_STYLE is not None
+        return cls.LINKER_OPTION_STYLE.wrap(args)
+
+    def _driver_link_args(self, args: T.List[str]) -> T.List[str]:
+        """Wrap bare linker arguments if the driver runs the link step."""
+        if self._linker_driven_by_compiler():
+            return self._wrap_for_driver(args)
+        return args
+
+    def get_linker_output_args(self, outputname: str) -> T.List[str]:
+        if self._linker_driven_by_compiler():
+            # Not -Xlinker /OUT:, icx would also pass it to the SYCL partial link
+            return ['-o', outputname]
+        return super().get_linker_output_args(outputname)
+
+    def unix_args_to_native(self, args: T.List[str]) -> T.List[str]:
+        if self._linker_driven_by_compiler():
+            return self._driver_unix_args_to_native(args)
+        return super().unix_args_to_native(args)
+
+    @classmethod
+    def _driver_unix_args_to_native(cls, args: T.List[str]) -> T.List[str]:
+        """unix_args_to_native() for when the driver runs the link step.
+
+        A classmethod, as linker detection needs it before the compiler exists.
+        """
+        native = cls._unix_args_to_native(args, None)
+        # The driver ignores /LIBPATH:, so pass it on to the linker
+        result: T.List[str] = []
+        prefix = cls._wrap_for_driver([''])[0]
+        for arg in native:
+            if arg.startswith('/LIBPATH:') and not (result and result[-1] == prefix):
+                result += cls._wrap_for_driver([arg])
+            else:
+                result.append(arg)
+        return result
+
+    def _sanity_check_compile_args(self, sourcename: str, binname: str
+                                   ) -> T.Tuple[T.List[str], T.List[str]]:
+        cargs, largs = super()._sanity_check_compile_args(sourcename, binname)
+        if self._linker_driven_by_compiler():
+            # <lang>_link_args are not converted here; link.exe ignores a
+            # stray -L, but the driver rejects it
+            largs = self.unix_args_to_native(largs)
+        return cargs, largs
 
     @classmethod
     def native_args_to_unix(cls, args: T.List[str]) -> T.List[str]:
@@ -327,6 +392,15 @@ class VisualStudioLikeCompiler(Compiler, metaclass=mesonlib.SimpleABC):
     def get_crt_compile_args(self, crt_val: str) -> T.List[str]:
         crt_val = self.get_crt_val(crt_val)
         return self.crt_args[crt_val]
+
+    def get_crt_link_args(self, crt_val: str) -> T.List[str]:
+        if self._linker_driven_by_compiler():
+            # The driver picks the runtime libraries from the CRT flag
+            return self.get_crt_compile_args(crt_val)
+        return super().get_crt_link_args(crt_val)
+
+    def get_linker_fatal_warnings(self) -> T.List[str]:
+        return self._driver_link_args(super().get_linker_fatal_warnings())
 
     def has_func_attribute(self, name: str) -> T.Tuple[bool, bool]:
         # MSVC doesn't have __attribute__ like Clang and GCC do, so just return
@@ -525,6 +599,9 @@ class ClangClCompiler(VisualStudioLikeCompiler):
 
     id = 'clang-cl'
 
+    # Used when c_ld/cpp_ld is clang-cl
+    LINKER_OPTION_STYLE = PrefixArgumentLinkerOptionStyle('-Xlinker')
+
     @classmethod
     def include_arg_to_native(cls, opt: str, path: str) -> str:
         # clang-cl does not seem to like a syntax like -iquote=...
@@ -554,6 +631,12 @@ class ClangClCompiler(VisualStudioLikeCompiler):
             args.append('/clang:-fno-omit-frame-pointer')
         return args
 
+    def sanitizer_link_args(self, target: T.Optional[BuildTarget], value: T.List[str]) -> T.List[str]:
+        if value and self._linker_driven_by_compiler():
+            # clang-cl adds the sanitizer runtime libraries when it links
+            return ['/clang:-fsanitize=' + ','.join(value)]
+        return super().sanitizer_link_args(target, value)
+
     def get_compiler_check_args(self, mode: CompileCheckMode) -> T.List[str]:
         myargs: T.List[str] = []
         if mode != CompileCheckMode.LINK:
@@ -576,6 +659,8 @@ class ClangClCompiler(VisualStudioLikeCompiler):
         return super().use_linker_args(linker, version)
 
     def linker_to_compiler_args(self, args: T.List[str]) -> T.List[str]:
+        if self._linker_driven_by_compiler():
+            return super().linker_to_compiler_args(args)
         # clang-cl forwards arguments span-wise with the /LINK flag
         # therefore -Wl will be received by lld-link or LINK and rejected
         return super().use_linker_args(self.linker.id, '') + super().linker_to_compiler_args([flag[4:] if flag.startswith('-Wl,') else flag for flag in args])
@@ -605,9 +690,10 @@ class ClangClCompiler(VisualStudioLikeCompiler):
         args = []
         if mode == 'thin' and thinlto_cache_dir is not None:
             args.extend(self.linker.get_thinlto_cache_args(thinlto_cache_dir))
-        # lld-link /threads:N has the same behaviour as -flto-jobs=N in lld
-        if threads > 0:
+        # lld-link /threads:N has the same behaviour as -flto-jobs=N in lld;
+        # link.exe does not know it (e.g. when c_ld=clang-cl uses link.exe)
+        if threads > 0 and isinstance(self.linker, ClangClDynamicLinker):
             # clang-cl was released after clang already had LTO support, so it
             # is safe to assume that all versions of clang-cl support LTO
             args.append(f'/threads:{threads}')
-        return args
+        return self._driver_link_args(args)

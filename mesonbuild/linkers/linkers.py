@@ -384,7 +384,7 @@ class VisualStudioLikeLinker(StaticLinkerBase):
     @classmethod
     def unix_args_to_native(cls, args: T.List[str]) -> T.List[str]:
         from ..compilers.c import VisualStudioCCompiler
-        return VisualStudioCCompiler.unix_args_to_native(args)
+        return VisualStudioCCompiler._unix_args_to_native(args, None)
 
     @classmethod
     def native_args_to_unix(cls, args: T.List[str]) -> T.List[str]:
