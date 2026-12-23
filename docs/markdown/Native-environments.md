@@ -19,6 +19,8 @@ keep a persistent environment:
 
 * To build with a non-default native tool chain (such as clang instead of gcc)
 * To use a non-default version of another binary, such as yacc, or llvm-config
+* To select a non-default Python interpreter for the
+  [Python module](Python-module.md)
 
 ## Using a native file
 
