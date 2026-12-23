@@ -31,5 +31,9 @@ if unknown_var != []
   error ('unexpected fallback value for subproject.get_variable()')
 endif
 
+meson.override_find_program('local_prog', files('user.c'))
+local_prog = find_program('local_prog')
+assert(sub.get_variable('does-not-exist', local_prog).version() == '2.3.4')
+
 unusedsub = subproject('subunused', required: get_option('disabled_feature'))
 assert(not unusedsub.found())
