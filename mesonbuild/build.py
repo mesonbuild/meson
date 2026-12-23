@@ -1027,6 +1027,7 @@ class BuildTarget(Target, BuildTargetProto):
     _MASK_LANGS: T.FrozenSet[T.Tuple[str, str]] = frozenset([
         # (language, linker)
         ('cpp', 'cuda'),
+        ('cpp', 'hip'),
     ])
 
     def __init__(
