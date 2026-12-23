@@ -721,6 +721,7 @@ class GnomeModule(ExtensionModule):
                     if isinstance(source, GirTarget):
                         gi_includes.update([os.path.join(state.environment.get_build_dir(),
                                             source.get_builddir())])
+                        depends.add(source)
             # This should be any dependency other than an internal one.
             elif isinstance(dep, Dependency):
                 cflags.update(dep.get_compile_args())
@@ -750,6 +751,18 @@ class GnomeModule(ExtensionModule):
             elif isinstance(dep, (build.StaticLibrary, build.SharedLibrary)):
                 cflags.update(state.get_include_args(dep.get_include_dirs()))
                 depends.add(dep)
+                # We implicitly pick up gi include directories from any library in
+                # our dependency tree, by looking at its sources. If the library has a
+                # dependency on an internal dependency with attached GIR,
+                # BuildTarget.process_sourcelist it going to add that to its generated
+                # during object initialization. We pick it up from there, in case the
+                # user only specified a gi-include as a string and did not add the it
+                # as a dependency.
+                for source in dep.generated:
+                    if isinstance(source, GirTarget):
+                        gi_includes.update([os.path.join(state.environment.get_build_dir(),
+                                            source.get_builddir())])
+                        depends.add(source)
             else:
                 mlog.log(f'dependency {dep!r} not handled to build gir files')
                 continue
@@ -1090,47 +1103,6 @@ class GnomeModule(ExtensionModule):
         )
 
     @staticmethod
-    def _gather_typelib_includes_and_update_depends(
-            state: 'ModuleState',
-            deps: T.Sequence[T.Union[Dependency, build.BuildTargetProto]],
-            depends: T.Sequence[TargetDepends]
-            ) -> T.Tuple[T.List[str], T.List[TargetDepends]]:
-        # Need to recursively add deps on GirTarget sources from our
-        # dependencies and also find the include directories needed for the
-        # typelib generation custom target below.
-        typelib_includes: T.List[str] = []
-        new_depends = list(depends)
-        for dep in deps:
-            # Add a dependency on each GirTarget listed in dependencies and add
-            # the directory where it will be generated to the typelib includes
-            if isinstance(dep, InternalDependency):
-                for source in dep.sources:
-                    if isinstance(source, GirTarget) and source not in depends:
-                        new_depends.append(source)
-                        subdir = os.path.join(state.environment.get_build_dir(),
-                                              source.get_builddir())
-                        if subdir not in typelib_includes:
-                            typelib_includes.append(subdir)
-            # Do the same, but for dependencies of dependencies. These are
-            # stored in the list of generated sources for each link dep (from
-            # girtarget.get_all_link_deps() above).
-            # FIXME: Store this in the original form from declare_dependency()
-            # so it can be used here directly.
-            elif isinstance(dep, build.SharedLibrary):
-                for g_source in dep.generated:
-                    if isinstance(g_source, GirTarget):
-                        subdir = os.path.join(state.environment.get_build_dir(),
-                                              g_source.get_builddir())
-                        if subdir not in typelib_includes:
-                            typelib_includes.append(subdir)
-            if isinstance(dep, Dependency):
-                girdir = dep.get_variable(pkgconfig='girdir', internal='girdir', default_value='')
-                assert isinstance(girdir, str), 'for mypy'
-                if girdir and girdir not in typelib_includes:
-                    typelib_includes.append(girdir)
-        return typelib_includes, new_depends
-
-    @staticmethod
     def _get_external_args_for_langs(state: 'ModuleState', langs: T.List[str]) -> T.List[str]:
         ret: T.List[str] = []
         for lang in langs:
@@ -1219,8 +1191,6 @@ class GnomeModule(ExtensionModule):
         deps = self._get_gir_targets_deps(girtargets)
         deps += kwargs['dependencies']
         deps += [gir_dep]
-        typelib_includes, typelib_depends = self._gather_typelib_includes_and_update_depends(state, deps, [])
-        depends.update(typelib_depends)
         # ldflags will be misinterpreted by gir scanner (showing
         # spurious dependencies) but building GStreamer fails if they
         # are not used here.
@@ -1316,7 +1286,7 @@ class GnomeModule(ExtensionModule):
         typelib_cmd = [gicompiler, scan_target, '--output', '@OUTPUT@']
         typelib_cmd += state.get_include_args(gir_inc_dirs, prefix='--includedir=')
 
-        for incdir in typelib_includes:
+        for incdir in gi_includes:
             typelib_cmd += ["--includedir=" + incdir]
 
         typelib_target = self._make_typelib_target(
