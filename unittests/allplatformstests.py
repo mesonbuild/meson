@@ -3350,7 +3350,6 @@ class AllPlatformTests(BasePlatformTests):
         self.wipe()
         self.init(testdir, extra_args=['-Dstart_native=true'], override_envvars=env)
 
-    @skipIf(is_osx(), 'Not implemented for Darwin yet')
     @skipIf(is_windows(), 'POSIX only')
     def test_python_build_config_extensions(self):
         testdir = os.path.join(self.unit_test_dir,

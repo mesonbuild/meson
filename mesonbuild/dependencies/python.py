@@ -263,10 +263,10 @@ class _PythonDependencyBase(_Base):
             self.platform = self.build_config['platform']
             self.is_freethreaded = 't' in self.build_config['abi']['flags']
             self.link_libpython = self.build_config['libpython']['link_extensions']
-            # TODO: figure out how to deal with frameworks
-            # see the logic at the bottom of PythonPkgConfigDependency.__init__()
-            if self.env.machines.host.is_darwin():
-                raise DependencyException('--python.build-config is not supported on Darwin')
+            # TODO: support iOS and the other non-macOS Darwin systems
+            host = self.env.machines.host
+            if host.is_darwin() and host.system != 'darwin':
+                raise DependencyException(f'python.build_config is not supported on {host.system} (only macOS supported for now)')
         else:
             self.version = python_holder.info['version']
             self.platform = python_holder.info['platform']
@@ -509,8 +509,12 @@ class PythonPkgConfigDependency(PkgConfigDependency, _PythonDependencyBase):
         if not self.link_libpython and mesonlib.version_compare(self.version, '< 3.8'):
             self.link_args = []
 
-        # But not Apple, because it's a framework
-        if self.env.machines.host.is_darwin() and 'PYTHONFRAMEWORKPREFIX' in self.variables:
+        # But not Apple Xcode, because it's a framework.
+        # build_config does not expose PYTHONFRAMEWORKPREFIX,
+        # but Xcode's Python does not ship a build-details.json (new in 3.14) yet.
+        # TODO: if it ever does, we'll need a way to know we're using the Xcode framework,
+        # as linking to its libpython may need this rpath too.
+        if self.env.machines.host.is_darwin() and not self.build_config and 'PYTHONFRAMEWORKPREFIX' in self.variables:
             framework_prefix = self.variables['PYTHONFRAMEWORKPREFIX']
             # Add rpath, will be de-duplicated if necessary
             if framework_prefix.startswith('/Applications/Xcode.app/'):
