@@ -213,6 +213,8 @@ class OptionTests(unittest.TestCase):
                              top_value,
                              choices=['c++98', 'c++11', 'c++14', 'c++17', 'c++20', 'c++23'])
         optstore.add_system_option(name, co)
+        optstore.initialize_from_subproject_call(sub_name, {}, {})
+        optstore.initialize_from_subproject_call(sub2_name, {}, {})
         self.assertEqual(optstore.get_value_for(name), top_value)
         self.assertEqual(optstore.get_value_for(name, sub_name), top_value)
         self.assertEqual(optstore.get_value_for(name, sub2_name), top_value)
@@ -220,24 +222,28 @@ class OptionTests(unittest.TestCase):
         # First augment a subproject
         with self.subTest('set subproject override'):
             optstore.set_from_configure_command({OptionKey.from_string(f'{sub_name}:{name}'): aug_value})
+            optstore.resolve_configured()
             self.assertEqual(optstore.get_value_for(name), top_value)
             self.assertEqual(optstore.get_value_for(name, sub_name), aug_value)
             self.assertEqual(optstore.get_value_for(name, sub2_name), top_value)
 
         with self.subTest('unset subproject override'):
             optstore.set_from_configure_command({OptionKey.from_string(f'{sub_name}:{name}'): None})
+            optstore.resolve_configured()
             self.assertEqual(optstore.get_value_for(name), top_value)
             self.assertEqual(optstore.get_value_for(name, sub_name), top_value)
             self.assertEqual(optstore.get_value_for(name, sub2_name), top_value)
 
         # And now augment the top level option
         optstore.set_from_configure_command({OptionKey.from_string(f':{name}'): aug_value})
+        optstore.resolve_configured()
         self.assertEqual(optstore.get_value_for(name, None), top_value)
         self.assertEqual(optstore.get_value_for(name, ''), aug_value)
         self.assertEqual(optstore.get_value_for(name, sub_name), top_value)
         self.assertEqual(optstore.get_value_for(name, sub2_name), top_value)
 
         optstore.set_from_configure_command({OptionKey.from_string(f':{name}'): None})
+        optstore.resolve_configured()
         self.assertEqual(optstore.get_value_for(name), top_value)
         self.assertEqual(optstore.get_value_for(name, sub_name), top_value)
         self.assertEqual(optstore.get_value_for(name, sub2_name), top_value)
@@ -256,8 +262,10 @@ class OptionTests(unittest.TestCase):
                              choices=['c++98', 'c++11', 'c++14', 'c++17', 'c++20', 'c++23'],
                              )
         optstore.add_system_option(name, co)
+        optstore.initialize_from_subproject_call(sub_name, {}, {})
         optstore.set_from_configure_command({OptionKey.from_string(f'{sub_name}:{name}'): aug_value})
         optstore.set_from_configure_command({OptionKey.from_string(f'{sub_name}:{name}'): set_value})
+        optstore.resolve_configured()
         self.assertEqual(optstore.get_value_for(name), top_value)
         self.assertEqual(optstore.get_value_for(name, sub_name), set_value)
 
@@ -337,12 +345,14 @@ class OptionTests(unittest.TestCase):
     def test_reconfigure_b_nonexistent(self):
         optstore = OptionStore(False)
         optstore.set_from_configure_command({OptionKey('b_ndebug'): True})
+        optstore.resolve_configured()
 
     def test_reconfigure_backend_nonexistent(self):
         # Backend options are only accepted as pending on the first invocation.
         optstore = OptionStore(False)
         with self.assertRaises(MesonException):
             optstore.set_from_configure_command({OptionKey('backend_whatever'): '1'})
+            optstore.resolve_configured()
 
     def test_unconfigure_nonexistent(self):
         optstore = OptionStore(False)
@@ -652,7 +662,8 @@ class OptionTests(unittest.TestCase):
         feature = OptionKey('feature', subproject='')
 
         optstore.add_project_option(feature, UserBooleanOption('feature', 'A feature', False))
-        optstore.set_option(feature, True)
+        optstore.set_from_configure_command({feature: 'true'})
+        optstore.resolve_configured()
 
         new_feature = UserComboOption('feature', 'A feature', 'auto',
                                       choices=['enabled', 'disabled', 'auto'],
@@ -669,11 +680,51 @@ class OptionTests(unittest.TestCase):
 
         optstore.add_project_option(feature, UserBooleanOption('feature', 'A feature', False))
         optstore.set_from_configure_command({feature: 'true'})
+        optstore.resolve_configured()
 
         new_feature = UserComboOption('feature', 'A feature', 'auto',
                                       choices=['enabled', 'disabled', 'auto'])
         optstore.update_project_options({feature: new_feature}, '')
         self.assertEqual(optstore.get_value_for(feature), 'auto')
+
+    def test_project_options_type_change_configure(self):
+        """An old value from the command line that is not valid anymore does not
+           prevent "meson configure" from setting another option."""
+        optstore = OptionStore(False)
+        feature = OptionKey('feature', subproject='')
+        other = OptionKey('other', subproject='')
+        other_option = UserStringOption('other', 'Another option', 'x')
+
+        optstore.set_user_options({OptionKey('feature'): 'true'})
+        old_feature = UserBooleanOption('feature', 'A feature', False)
+        optstore.update_project_options({feature: old_feature, other: other_option}, '')
+        optstore.initialize_from_top_level_project_call({})
+
+        new_feature = UserComboOption('feature', 'A feature', 'auto',
+                                      choices=['enabled', 'disabled', 'auto'])
+        optstore.update_project_options({feature: new_feature, other: other_option}, '')
+        optstore.set_from_configure_command({OptionKey('other'): 'y'})
+        optstore.resolve_configured()
+        self.assertEqual(optstore.get_value_for(feature), 'auto')
+        self.assertEqual(optstore.get_value_for(other), 'y')
+
+    def test_project_options_type_change_invalid_new_value(self):
+        """An invalid value from the command line is an error, even if the option
+           changes type in the same run."""
+        optstore = OptionStore(False)
+        feature = OptionKey('feature', subproject='')
+
+        optstore.set_user_options({OptionKey('feature'): 'true'})
+        old_feature = UserBooleanOption('feature', 'A feature', False)
+        optstore.update_project_options({feature: old_feature}, '')
+        optstore.initialize_from_top_level_project_call({})
+
+        new_feature = UserComboOption('feature', 'A feature', 'auto',
+                                      choices=['enabled', 'disabled', 'auto'])
+        optstore.update_project_options({feature: new_feature}, '')
+        optstore.set_from_configure_command({OptionKey('feature'): 'bogus'})
+        with self.assertRaisesRegex(MesonException, 'bogus'):
+            optstore.resolve_configured()
 
     def test_project_options_type_change_try(self):
         """An option that changes type keeps its old value through the deprecation dictionary."""
@@ -709,6 +760,7 @@ class OptionTests(unittest.TestCase):
 
         optstore.add_project_option(key, UserComboOption('choice', 'An option', 'x', choices=['x', 'y']))
         optstore.set_from_configure_command({key: 'y'})
+        optstore.resolve_configured()
 
         new_option = UserComboOption('choice', 'An option', 'x', choices=['x', 'y'])
         optstore.update_project_options({key: new_option}, '')
@@ -729,6 +781,7 @@ class OptionTests(unittest.TestCase):
 
         optstore.update_project_options({other: other_option}, '')
         optstore.set_from_configure_command({OptionKey('other'): 'y'})
+        optstore.resolve_configured()
         self.assertEqual(optstore.get_value_for(other), 'y')
         # The value is kept, so that reconfiguring reports it.
         self.assertIn(OptionKey('removed'), optstore.get_command_line_options())
@@ -748,7 +801,8 @@ class OptionTests(unittest.TestCase):
 
                 optstore.update_project_options({}, '')
                 with self.assertRaisesRegex(MesonException, 'Unknown option: "removed"'):
-                    optstore.set_from_configure_command({OptionKey('removed'): value})
+                    if optstore.set_from_configure_command({OptionKey('removed'): value}):
+                        optstore.resolve_configured()
 
     def test_project_options_changed_yielding(self):
         """A yielding option keeps following its parent when its choices change,
@@ -761,6 +815,7 @@ class OptionTests(unittest.TestCase):
         optstore.add_project_option(top, UserComboOption('choice', 'An option', 'x',
                                                          choices=['x', 'y', 'z'], yielding=True))
         optstore.set_from_configure_command({top: 'y'})
+        optstore.resolve_configured()
         optstore.add_project_option(sub, UserComboOption('choice', 'An option', 'x',
                                                          choices=['x', 'y', 'z'], yielding=True))
         self.assertEqual(optstore.get_value_for(sub), 'y')
@@ -772,6 +827,7 @@ class OptionTests(unittest.TestCase):
 
         optstore.initialize_from_subproject_call('sub', {}, {})
         optstore.set_from_configure_command({sub: 'z'})
+        optstore.resolve_configured()
         new_sub = UserComboOption('choice', 'An option', 'x',
                                   choices=['x', 'y', 'z', 'w', 'v'], yielding=True)
         optstore.update_project_options({sub: new_sub}, 'sub')
@@ -821,8 +877,10 @@ class OptionTests(unittest.TestCase):
         # -U goes back to following the new top-level option
         optstore.initialize_from_subproject_call('sub', {}, {})
         optstore.set_from_configure_command({sub: 'b'})
+        optstore.resolve_configured()
         self.assertEqual(optstore.get_value_for(sub), 'b')
         optstore.set_from_configure_command({sub: None})
+        optstore.resolve_configured()
         self.assertEqual(optstore.get_value_for(sub), 'c')
 
     def test_pending_augment_validation(self):

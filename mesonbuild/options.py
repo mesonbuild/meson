@@ -1047,8 +1047,7 @@ class OptionStore:
         # .as_posix() keeps the posix-like file separators Meson uses.
         return path.as_posix()
 
-    def set_option(self, key: OptionKey, new_value: ElementaryOptionValues, first_invocation: bool = False) -> bool:
-        changed = False
+    def set_option(self, key: OptionKey, new_value: ElementaryOptionValues, first_invocation: bool = False) -> None:
         error_key = key
         if error_key.subproject == '':
             error_key = error_key.evolve(subproject=None)
@@ -1085,40 +1084,19 @@ class OptionStore:
         elif isinstance(opt.deprecated, str):
             mlog.deprecation(f'Option "{error_key}" is replaced by {opt.deprecated!r}')
             # Change both this aption and the new one pointed to.
-            changed |= self.set_option(key.evolve(name=opt.deprecated), new_value, first_invocation)
+            self.set_option(key.evolve(name=opt.deprecated), new_value, first_invocation)
 
         new_value = opt.validate_value(new_value)
-        global_key = key.evolve(subproject=None)
         if key.subproject is None:
-            old_value = self.globals.get(key, opt.default)
             self.globals[key] = new_value
         else:
-            old_value = self.augments.get(key, self.globals.get(global_key, opt.default))
             self.augments[key] = new_value
 
-        changed |= old_value != new_value
-        if opt.readonly and changed and not first_invocation:
-            raise MesonException(f'Tried to modify read only option "{error_key}"')
-
-        if key.name == 'prefix' and first_invocation and changed:
-            assert isinstance(old_value, str), 'for mypy'
-            assert isinstance(new_value, str), 'for mypy'
-            self.reset_prefixed_options(old_value, new_value)
-
-        if changed and key.name == 'buildtype' and new_value != 'custom':
-            assert isinstance(new_value, str), 'for mypy'
-            optimization, debug = self.DEFAULT_DEPENDENTS[new_value]
-            dkey = key.evolve(name='debug')
-            optkey = key.evolve(name='optimization')
-            self.set_option(dkey, debug, first_invocation)
-            self.set_option(optkey, optimization, first_invocation)
-
-        return changed
-
-    def set_user_option(self, o: OptionKey, new_value: ElementaryOptionValues, first_invocation: bool = False) -> bool:
+    def set_user_option(self, o: OptionKey, new_value: ElementaryOptionValues, first_invocation: bool = False) -> None:
         if o in self.options or o.evolve(subproject=None) in self.options:
             # project option, global option, or augment
-            return self.set_option(o, new_value, first_invocation)
+            self.set_option(o, new_value, first_invocation)
+            return
 
         # This is complicated by the fact that a string can have two meanings:
         #
@@ -1132,64 +1110,76 @@ class OptionStore:
         # The key parsing function can not handle the difference between the two
         # and defaults to A.
         if self.accept_as_pending_option(o, first_invocation=first_invocation):
-            old_value = self.pending_options.get(o, None)
             self.pending_options[o] = new_value
-            return old_value is None or str(old_value) != new_value
-        elif o.subproject is None:
-            o = o.as_root()
-            return self.set_option(o, new_value, first_invocation)
-        else:
-            raise MesonException(f'Unknown option: "{o}".')
+            return
 
-    def _remove_user_option(self, key: OptionKey) -> None:
-        self.all_options[OptionSource.MACHINE_FILE].pop(key, None)
-        self.all_options[OptionSource.COMMAND_LINE].pop(key, None)
+        if o.subproject is None and o.as_root() in self.options:
+            self.set_option(o.as_root(), new_value, first_invocation)
+            return
 
-    def _update_user_option(self, key: OptionKey, valstr: T.Optional[ElementaryOptionValues]) -> None:
+        raise MesonException(f'Unknown option: "{o}".')
+
+    def _is_unknown(self, o: OptionKey) -> bool:
+        """Whether o does not refer to any option, for example because the
+           option was removed from the option file.  This must be synchronized
+           with set_user_option()"""
+        if o in self.options or o.evolve(subproject=None) in self.options:
+            return False
+        if self.accept_as_pending_option(o):
+            return False
+        if o.subproject is None and o.as_root() in self.options:
+            return False
+        return True
+
+    def _remove_user_option(self, key: OptionKey) -> bool:
+        removed = self.all_options[OptionSource.MACHINE_FILE].pop(key, None) is not None
+        removed |= self.all_options[OptionSource.COMMAND_LINE].pop(key, None) is not None
+        return removed
+
+    def _update_user_option(self, key: OptionKey, valstr: T.Optional[ElementaryOptionValues]) -> bool:
+        try:
+            opt: T.Optional[AnyOptionType] = self.resolve_option(key)
+        except KeyError:
+            opt = None
+
         if valstr is None:
-            self._remove_user_option(key)
+            removed = self._remove_user_option(key)
+            if not removed and opt is None:
+                raise MesonException(f"Unknown option: {key}")
+            return removed
         else:
+            if opt is not None and opt.readonly and opt.validate_value(valstr) != self.get_value_for(key):
+                raise MesonException(f'Tried to modify read only option "{key}"')
             self.new_options.add(key)
+            old_value = self.all_options[OptionSource.COMMAND_LINE].get(key)
             self.all_options[OptionSource.COMMAND_LINE][key] = valstr
+            # Resolve unknown options even if unchanged, to report an error.
+            return old_value != valstr or self._is_unknown(key)
 
     def set_from_configure_command(self, D_args: T.Dict[OptionKey, T.Optional[str]]) -> bool:
+        """Update the options from the command line.  Return whether anything
+           changed, in which case the options have to be resolved again, either
+           with resolve_configured() or by configuring the project."""
         dirty = False
         for key, valstr in D_args.items():
             # Due to backwards compatibility we ignore all build-machine options
             # when building natively.
             if not self.is_cross and key.is_for_build():
                 continue
-            self._update_user_option(key, valstr)
-            if valstr is not None:
-                dirty |= self.set_user_option(key, valstr)
-                continue
-
-            if key in self.augments and not self.is_project_option(key):
-                del self.augments[key]
-                dirty = True
-            else:
-                if key not in self.options:
-                    raise MesonException(f"Unknown option: {key}")
-
-                # TODO: For project options, "dropping an augment" means going
-                # back to the superproject's value.  However, it's confusing
-                # that -U does not simply remove the option from the stored
-                # cmd_line_options.  This may cause "meson setup --wipe" to
-                # have surprising behavior.  For this to work, UserOption
-                # should only store the default value and the option values
-                # should be stored with their source (project(), subproject(),
-                # machine file, command line).  This way the effective value
-                # can be easily recomputed.
-                opt = self.get_value_object(key)
-                if key in self.augments and self.option_yields_to_parent(key, opt):
-                    del self.augments[key]
-                    dirty = True
+            dirty |= self._update_user_option(key, valstr)
         return dirty
 
     def get_command_line_options(self) -> OptionDict:
         """Return the options that the user set on the command line, in the
            current run or in a previous one."""
         return dict(self.all_options[OptionSource.COMMAND_LINE])
+
+    def resolve_configured(self) -> None:
+        """Resolve again the options of the toplevel project and of the subprojects
+           that were configured, for example after set_from_configure_command()."""
+        self._resolve_toplevel(first_invocation=False)
+        for subproject in sorted(self.subprojects):
+            self._resolve_subproject(subproject, first_invocation=False)
 
     def _user_options(self, user_options: T.Mapping[OptionKey, T.Optional[ElementaryOptionValues]]) -> OptionDict:
         # Due to backwards compatibility we ignore all build-machine options
@@ -1207,16 +1197,6 @@ class OptionStore:
         """Initialize the option store before any project is configured."""
         self.all_options[OptionSource.RUNTIME] = {}
         self.all_options[OptionSource.COMMAND_LINE] = self._user_options(cmd_line_options)
-
-    def reset_prefixed_options(self, old_prefix: str, new_prefix: str) -> None:
-        for optkey, prefix_mapping in BUILTIN_DIR_NOPREFIX_OPTIONS.items():
-            valobj = self.options[optkey]
-            old_value = self.get_value_for(optkey)
-            if new_prefix in prefix_mapping:
-                self.globals[optkey] = prefix_mapping[new_prefix]
-            elif old_value == prefix_mapping.get(old_prefix, valobj.default):
-                # The value was not changed from the default, reset it.
-                self.globals.pop(optkey, None)
 
     def get_value_object(self, key: OptionKey) -> AnyOptionType:
         key = self.ensure_and_validate_key(key)
@@ -1301,8 +1281,6 @@ class OptionStore:
         for optkey, prefix_mapping in BUILTIN_DIR_NOPREFIX_OPTIONS.items():
             if prefix in prefix_mapping:
                 self.globals[optkey] = prefix_mapping[prefix]
-            else:
-                self.globals.pop(optkey, None)
 
     def _global_overrides_subproject(self, key: OptionKey) -> bool:
         """Whether the machine file or command line set the global value of key,
@@ -1346,12 +1324,6 @@ class OptionStore:
                     values[key.evolve(name='optimization')] = optimization
                     values[key.evolve(name='debug')] = debug
 
-        # Setting "buildtype" also sets "debug" and "optimization", so apply
-        # it first and let the values collected above override them.
-        # (temporary while set_from_configure_command calls set_option,
-        # and therefore set_option has to do the same buildtype expansion we do 
-        # above)
-        values = self._buildtype_first(values)
         return values
 
     def _warn_invalid_value(self, key: OptionKey) -> None:
@@ -1362,6 +1334,42 @@ class OptionStore:
         default = self.options[key].default
         mlog.warning(f'Old value(s) of {key} are no longer valid, resetting to default ({default}).',
                      once=True, fatal=False)
+
+    def _apply_value(self, key: OptionKey, value: ElementaryOptionValues,
+                     first_invocation: bool) -> None:
+        """Set an option while resolving, ignoring stale values that are not
+           valid anymore."""
+        try:
+            self.set_user_option(key, value, first_invocation)
+        except MesonException:
+            # On the first invocation all values come from the current command
+            # line or project files, so they must be valid.  Later, only values
+            # set in this run are errors; stale values from a previous run are
+            # warned about or left for check_unused_options() to report.
+            if first_invocation or key in self.new_options:
+                raise
+            elif key in self.options:
+                self._warn_invalid_value(key)
+
+    def _resolve_toplevel(self, first_invocation: bool = True) -> None:
+        """Compute the values of global options and of the toplevel project's
+           options from all sources."""
+        values = self._collect_values('')
+
+        # Reset options from the computed values.  The installation
+        # prefix determines the default of some directories.
+        self.globals = {}
+        self.augments = {}
+        self.pending_options = {}
+
+        prefix_key = OptionKey('prefix')
+        prefix = values.get(prefix_key, default_prefix())
+        if not isinstance(prefix, str):
+            raise MesonException('Incorrect type for prefix option (expected string)')
+        self.hard_reset_from_prefix(prefix)
+
+        for key, valstr in values.items():
+            self._apply_value(key, valstr, first_invocation)
 
     def initialize_from_top_level_project_call(self, project_default_options: OptionDict) -> None:
         for key, valstr in project_default_options.items():
@@ -1380,21 +1388,7 @@ class OptionStore:
                 # file, not in the project call.
                 self.all_options[OptionSource.PROJECT][key] = valstr
 
-        values = self._collect_values('')
-
-        # The installation prefix determines the default of some directories.
-        prefix_key = OptionKey('prefix')
-        prefix = values.get(prefix_key, default_prefix())
-        if not isinstance(prefix, str):
-            raise MesonException('Incorrect type for prefix option (expected string)')
-        self.hard_reset_from_prefix(prefix)
-        if prefix_key in values:
-            self.globals[prefix_key] = self.options[prefix_key].validate_value(prefix)
-
-        for key, valstr in values.items():
-            if key.name != 'prefix':
-                self.pending_options.pop(key, None)
-                self.set_user_option(key, valstr, True)
+        self._resolve_toplevel()
 
     def accept_as_pending_option(self, key: OptionKey, first_invocation: bool = False) -> bool:
         # Some base options (sanitizers etc) might get added later.
@@ -1432,12 +1426,14 @@ class OptionStore:
                 else:
                     self.all_options[OptionSource.OTHER_PROJ][key] = valstr
 
+        self._resolve_subproject(subproject)
+        self.subprojects.add(subproject)
+
+    def _resolve_subproject(self, subproject: str, first_invocation: bool = True) -> None:
+        """Compute the values of a subproject's options from all sources."""
         values = self._collect_values(subproject)
         for key, valstr in values.items():
-            self.pending_options.pop(key, None)
-            self.set_user_option(key, valstr, True)
-
-        self.subprojects.add(subproject)
+            self._apply_value(key, valstr, first_invocation)
 
     def _highest_priority_source(self, key: OptionKey) -> T.Optional[OptionSource]:
         """Return the source with the highest priority that sets key, or None."""
