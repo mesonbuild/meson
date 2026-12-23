@@ -1074,6 +1074,10 @@ class OptionStore:
         if not self.is_cross and o.is_for_build():
             return False
 
+        if o in self.options or o.evolve(subproject=None) in self.options:
+            # project option, global option, or augment
+            return self.set_option(o, new_value, first_invocation)
+
         # This is complicated by the fact that a string can have two meanings:
         #
         # default_options: 'foo=bar'
@@ -1085,14 +1089,6 @@ class OptionStore:
         #
         # The key parsing function can not handle the difference between the two
         # and defaults to A.
-        if o in self.options:
-            return self.set_option(o, new_value, first_invocation)
-
-        # could also be an augment...
-        global_option = o.evolve(subproject=None)
-        if o.subproject is not None and global_option in self.options:
-            return self.set_option(o, new_value, first_invocation)
-
         if self.accept_as_pending_option(o, first_invocation=first_invocation):
             old_value = self.pending_options.get(o, None)
             self.pending_options[o] = new_value
