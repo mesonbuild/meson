@@ -1338,16 +1338,6 @@ def detect_tools(report: bool = True) -> None:
         print('{0:<{2}}: {1}'.format(tool.tool, get_version(tool), max_width))
     print()
 
-symlink_test_dir: T.Optional[Path] = None
-symlink_file: T.Optional[Path] = None
-
-def scan_test_data_symlinks() -> None:
-    global symlink_test_dir, symlink_file
-    tmpdir = list(Path('.').glob('test cases/frameworks/*boost symlinks'))
-    assert len(tmpdir) == 1
-    symlink_test_dir = tmpdir[0] / 'boost/include'
-    symlink_file = symlink_test_dir / 'boost'
-
 def clear_transitive_files() -> None:
     a = Path('test cases/common')
     for d in a.glob('*subproject subdir/subprojects/subsubsub*'):
@@ -1355,19 +1345,6 @@ def clear_transitive_files() -> None:
             mesonlib.windows_proof_rmtree(str(d))
         else:
             mesonlib.windows_proof_rm(str(d))
-    try:
-        if symlink_file is not None:
-            symlink_file.unlink()
-            symlink_test_dir.rmdir()
-    except FileNotFoundError:
-        pass
-
-def setup_symlinks() -> None:
-    try:
-        symlink_test_dir.mkdir(parents=True, exist_ok=True)
-        symlink_file.symlink_to('../Cellar/boost/0.3.0/include/boost')
-    except OSError:
-        print('symlinks are not supported on this system')
 
 def validate_only(s: str) -> str:
     split = s.split('/', 1)
@@ -1419,11 +1396,7 @@ if __name__ == '__main__':
     if options.native_file:
         options.extra_args += ['--native-file', options.native_file]
 
-    if not mesonlib.is_windows():
-        scan_test_data_symlinks()
     clear_transitive_files()
-    if not mesonlib.is_windows():
-        setup_symlinks()
     mesonlib.set_meson_command(get_meson_script())
 
     print('Meson build system', meson_version, 'Project Tests')

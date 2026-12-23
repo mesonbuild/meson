@@ -1601,6 +1601,24 @@ class LinuxlikeTests(BasePlatformTests):
         self.init(testdir)
         self.validate_install(testdir)
 
+    def test_boost_symlinks(self):
+        testdir = self.copy_srcdir(os.path.join(self.unit_test_dir, '149 boost symlinks'))
+        boost = Path(testdir) / 'boost'
+        # Homebrew installs boost and boost-python into separate Cellar
+        # directories and exposes them through symlinks in a common prefix.
+        # Recreate that layout here.
+        (boost / 'include').mkdir()
+        (boost / 'include' / 'boost').symlink_to(Path('..') / 'Cellar/boost/0.3.0/include/boost')
+        (boost / 'lib').mkdir()
+        for package in ('boost', 'boost-python'):
+            libdir = Path('Cellar') / package / '0.3.0' / 'lib'
+            for lib in (boost / libdir).iterdir():
+                (boost / 'lib' / lib.name).symlink_to(Path('..') / libdir / lib.name)
+
+        nativefile = Path(testdir) / 'nativefile.ini'
+        nativefile.write_text(f"[properties]\nboost_root = '{boost}'\n", encoding='utf-8')
+        self.init(testdir, extra_args=['--native-file', str(nativefile)])
+
     @skipIfNoPkgconfigDep('gmodule-2.0')
     def test_ldflag_dedup(self):
         testdir = os.path.join(self.unit_test_dir, '51 ldflagdedup')
