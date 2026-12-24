@@ -1,0 +1,71 @@
+From 0994c206b94acf5c7c67c3f7bb11aa223bc9ffee Mon Sep 17 00:00:00 2001
+From: Zhongteng Gui <dragon-archer@outlook.com>
+Date: Thu, 24 Dec 2026 16:40:18 +0800
+Subject: [PATCH] compilers: Resolve compiler paths explicitly on Windows
+
+On Windows, CreateProcess searches the application directory before PATH.
+When Python and GCC are installed in the same directory, this can bypass
+a ccache wrapper placed earlier in PATH.
+
+GCC then resolves its bare argv[0] through PATH, finds the ccache
+wrapper instead of the actual compiler, and fails to locate cc1.
+
+Resolve bare compiler names through PATH before invoking them, and avoid
+adding a redundant compiler cache prefix when the resolved executable is
+already the cache wrapper.
+
+Signed-off-by: Zhongteng Gui <dragon-archer@outlook.com>
+---
+ mesonbuild/compilers/detect.py | 10 +++++++++-
+ unittests/allplatformstests.py |  7 ++++++-
+ 2 files changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/mesonbuild/compilers/detect.py b/mesonbuild/compilers/detect.py
+index 98f34a822..015ebf8ad 100644
+--- a/mesonbuild/compilers/detect.py
++++ b/mesonbuild/compilers/detect.py
+@@ -335,7 +335,7 @@ def _detect_c_or_cpp_compiler(env: 'Environment', lang: str, for_machine: Machin
+     from ..linkers import linkers
+     popen_exceptions: T.Dict[str, T.Union[Exception, str]] = {}
+     compilers, ccache_exe = _get_compilers(env, lang, for_machine)
+-    ccache = ccache_exe.get_command() if (ccache_exe and ccache_exe.found()) else []
++    default_ccache = ccache_exe.get_command() if (ccache_exe and ccache_exe.found()) else []
+     if override_compilers is not None:
+         compilers = override_compilers
+     cls: T.Union[T.Type[CCompiler], T.Type[CPPCompiler]]
+@@ -384,6 +384,14 @@ def _detect_c_or_cpp_compiler(env: 'Environment', lang: str, for_machine: Machin
+         else:
+             arg = '--version'
+ 
++        ccache = default_ccache
++        if is_windows() and compiler_name == compiler[0]:
++            path = shutil.which(compiler_name)
++            if path:
++                compiler = [os.path.abspath(path), *compiler[1:]]
++                if ccache and os.path.samefile(path, ccache[0]):
++                    ccache = []
++
+         cmd = compiler + [arg]
+         try:
+             p, out, err = Popen_safe_logged(cmd, msg='Detecting compiler via')
+diff --git a/unittests/allplatformstests.py b/unittests/allplatformstests.py
+index ccdb99e08..907524521 100644
+--- a/unittests/allplatformstests.py
++++ b/unittests/allplatformstests.py
+@@ -1261,7 +1261,12 @@ class AllPlatformTests(BasePlatformTests):
+                     else:
+                         self.fail(f'Unknown compiler {evalue!r}')
+                     # Check that we actually used the evalue correctly as the compiler
+-                    self.assertEqual(ecc.get_exelist(), split_args(evalue))
++                    expected = split_args(evalue)
++                    if is_windows() and not os.path.dirname(expected[0]):
++                        path = shutil.which(expected[0])
++                        assert path is not None
++                        expected[0] = os.path.abspath(path)
++                    self.assertEqual(ecc.get_exelist(), expected)
+ 
+             # Do auto-detection of compiler based on platform, PATH, etc.
+             with self.subTest(lang=lang):
+-- 
+2.56.1.windows.2
+
