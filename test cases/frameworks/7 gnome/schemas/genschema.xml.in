@@ -1,0 +1,11 @@
+<schemalist>
+  <schema id="@SCHEMA_ID@" path="/com/github/meson/generated/">
+    <key name="greeting" type="s">
+      <default>"@GREETING@"</default>
+      <summary>A greeting</summary>
+      <description>
+        Sample text to test schema compilation from a generated file
+      </description>
+    </key>
+  </schema>
+</schemalist>

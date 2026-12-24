@@ -9,7 +9,11 @@ int main(int argc, char **argv) {
     GVariant *value;
 
     GError *error = NULL;
-    src = g_settings_schema_source_new_from_directory("schemas",
+    const char *dir = argc > 1 ? argv[1] : "schemas";
+    const char *schema_id = argc > 2 ? argv[2] : "com.github.meson";
+    const char *greeting = argc > 3 ? argv[3] : "Hello";
+
+    src = g_settings_schema_source_new_from_directory(dir,
             g_settings_schema_source_get_default(), TRUE, &error);
     if(error) {
         fprintf(stderr, "Fail: %s\n", error->message);
@@ -17,7 +21,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    schema = g_settings_schema_source_lookup(src, "com.github.meson", FALSE);
+    schema = g_settings_schema_source_lookup(src, schema_id, FALSE);
     if(!schema) {
         fprintf(stderr, "Could not get schema from source.\n");
         return 2;
@@ -35,7 +39,7 @@ int main(int argc, char **argv) {
         return 4;
     }
 
-    if(strcmp("Hello", g_variant_get_string(value, NULL)) != 0) {
+    if(strcmp(greeting, g_variant_get_string(value, NULL)) != 0) {
         fprintf(stderr, "Value of setting is incorrect.\n");
         return 5;
     }

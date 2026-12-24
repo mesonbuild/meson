@@ -5,3 +5,7 @@ install_dir : 'share/glib-2.0/schemas')
 
 schemaexe = executable('schemaprog', 'schemaprog.c', dependencies : gio)
 test('schema test', schemaexe)
+
+subdir('generated')
+subdir('custom')
+subdir('custom-compiled')
