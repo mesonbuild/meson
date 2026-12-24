@@ -1261,7 +1261,12 @@ class AllPlatformTests(BasePlatformTests):
                     else:
                         self.fail(f'Unknown compiler {evalue!r}')
                     # Check that we actually used the evalue correctly as the compiler
-                    self.assertEqual(ecc.get_exelist(), split_args(evalue))
+                    expected = split_args(evalue)
+                    if is_windows() and not os.path.dirname(expected[0]):
+                        path = shutil.which(expected[0])
+                        assert path is not None
+                        expected[0] = os.path.abspath(path)
+                    self.assertEqual(ecc.get_exelist(), expected)
 
             # Do auto-detection of compiler based on platform, PATH, etc.
             with self.subTest(lang=lang):
