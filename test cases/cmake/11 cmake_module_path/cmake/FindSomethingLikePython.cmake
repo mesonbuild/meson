@@ -1,5 +1,6 @@
 cmake_policy(VERSION 3.7)
 
+set(Python_FIND_STRATEGY LOCATION)
 find_package(Python COMPONENTS Interpreter)
 if(Python_FOUND OR PYTHONINTERP_FOUND)
   set(SomethingLikePython_FOUND      ON)
