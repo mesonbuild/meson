@@ -335,7 +335,7 @@ def _detect_c_or_cpp_compiler(env: 'Environment', lang: str, for_machine: Machin
     from ..linkers import linkers
     popen_exceptions: T.Dict[str, T.Union[Exception, str]] = {}
     compilers, ccache_exe = _get_compilers(env, lang, for_machine)
-    ccache = ccache_exe.get_command() if (ccache_exe and ccache_exe.found()) else []
+    default_ccache = ccache_exe.get_command() if (ccache_exe and ccache_exe.found()) else []
     if override_compilers is not None:
         compilers = override_compilers
     cls: T.Union[T.Type[CCompiler], T.Type[CPPCompiler]]
@@ -383,6 +383,14 @@ def _detect_c_or_cpp_compiler(env: 'Environment', lang: str, for_machine: Machin
             arg = ''
         else:
             arg = '--version'
+
+        ccache = default_ccache
+        if is_windows() and compiler_name == compiler[0]:
+            path = shutil.which(compiler_name)
+            if path:
+                compiler = [os.path.abspath(path), *compiler[1:]]
+                if ccache and os.path.samefile(path, ccache[0]):
+                    ccache = []
 
         cmd = compiler + [arg]
         try:
