@@ -355,7 +355,7 @@ class _PythonDependencyBase(_Base):
             if self.static:
                 key = 'static'
             elif limited_api:
-                key = 'dynamic-stableabi'
+                key = 'dynamic_stableabi'
             else:
                 key = 'dynamic'
             path = self.build_config['libpython'][key]
