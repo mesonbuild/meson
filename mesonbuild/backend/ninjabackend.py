@@ -3954,7 +3954,8 @@ https://gcc.gnu.org/bugzilla/show_bug.cgi?id=47485'''))
         custom_target_libraries = self.get_custom_target_provided_libraries(target)
         commands += extra_objs
         commands += custom_target_libraries
-        commands += stdlib_args # Standard library arguments go last, because they never depend on anything.
+        # Always append the Standard library arguments
+        commands.post += stdlib_args
         dep_targets.extend([self.get_dependency_filename(t) for t in dependencies])
         dep_targets.extend([self.get_dependency_filename(t)
                             for t in target.link_depends])
