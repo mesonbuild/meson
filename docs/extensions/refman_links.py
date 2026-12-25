@@ -83,7 +83,7 @@ class RefmanLinksExtension(Extension):
                     res.link = Link(value, res.display_name, res.unique_name)
                 page.symbols.append(res)
 
-        link_regex = re.compile(r'(\[\[#?@?([ \n\t]*[a-zA-Z0-9_]+[ \n\t]*\.)*[ \n\t]*[a-zA-Z0-9_]+[ \n\t]*\]\])(.)?', re.MULTILINE)
+        link_regex = re.compile(r'(\[\[#?@?([ \n\t]*[a-zA-Z0-9_]+[ \n\t]*\.)*[ \n\t]*(?:[a-zA-Z0-9_]+|\[index\])[ \n\t]*\]\])(.)?', re.MULTILINE)
         for m in link_regex.finditer(page.formatted_contents):
             i = m.group(1)
             obj_id: str = i[2:-2]
