@@ -2,6 +2,7 @@
 # Copyright 2016-2021 The Meson development team
 
 import glob, os, pathlib, shutil, subprocess, sys, unittest
+from unittest import mock
 
 from run_tests import (
     Backend
@@ -12,6 +13,8 @@ from .baseplatformtests import BasePlatformTests
 from .helpers import get_fake_env
 
 from mesonbuild.compilers.detect import detect_c_compiler
+from mesonbuild.dependencies.python import PythonSystemDependency
+from mesonbuild.envconfig import MachineInfo
 from mesonbuild.mesonlib import MachineChoice, TemporaryDirectoryWinProof, is_windows
 from mesonbuild.modules.python import PythonModule
 
@@ -121,3 +124,26 @@ python = pymod.find_installation('python3', required: true)
             self.assertIn(limited_dep_name, output.decode())
         else:
             raise self.skipTest('Test needs either dumpbin(MSVC) or objdump(mingw).')
+
+    def _find_libpy_windows_cross(self, platform, for_machine=MachineChoice.HOST):
+        env = get_fake_env()
+        env.machines.build = MachineInfo('windows', 'aarch64', 'aarch64', 'little', None, None)
+        env.machines.host = MachineInfo('windows', 'x86_64', 'x86_64', 'little', None, None)
+        dep = PythonSystemDependency.__new__(PythonSystemDependency)
+        dep.name = 'python'
+        dep.platform = platform
+        dep.for_machine = for_machine
+        dep.is_found = False
+        with mock.patch.object(env, 'is_cross_build', return_value=True), \
+                mock.patch('mesonbuild.dependencies.python.detect_cpu_family', return_value='aarch64'), \
+                mock.patch.object(dep, 'get_windows_link_args', return_value=['python.lib']):
+            dep.find_libpy_windows(env)
+        return dep.is_found
+
+    def test_windows_python_arch_cross(self):
+        # The detected architecture is the build machine's, it must not be used.
+        self.assertTrue(self._find_libpy_windows_cross('win-amd64'))
+        self.assertFalse(self._find_libpy_windows_cross('win-arm64'))
+        # native: true
+        self.assertTrue(self._find_libpy_windows_cross('win-arm64', for_machine=MachineChoice.BUILD))
+        self.assertFalse(self._find_libpy_windows_cross('win-amd64', for_machine=MachineChoice.BUILD))

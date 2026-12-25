@@ -454,7 +454,12 @@ class _PythonDependencyBase(_Base):
             mlog.log(str(e))
             self.is_found = False
             return
-        arch = detect_cpu_family(env.coredata.compilers.host)
+        if env.is_cross_build():
+            arch = env.machines[self.for_machine].cpu_family
+        else:
+            # TODO: use env.machines here too,
+            # ref. https://github.com/mesonbuild/meson/commit/12247b328
+            arch = detect_cpu_family(env.coredata.compilers.host)
         if arch != pyarch:
             mlog.log('Need', mlog.bold(self.name), f'for {arch}, but found {pyarch}')
             self.is_found = False
