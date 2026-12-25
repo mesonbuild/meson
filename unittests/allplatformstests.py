@@ -3351,17 +3351,39 @@ class AllPlatformTests(BasePlatformTests):
         self.init(testdir, extra_args=['-Dstart_native=true'], override_envvars=env)
 
     @skipIf(is_osx(), 'Not implemented for Darwin yet')
-    @skipIf(is_windows(), 'POSIX only')
     def test_python_build_config_extensions(self):
         testdir = os.path.join(self.unit_test_dir,
                                '126 python extension')
 
         VERSION_INFO_KEYS = ('major', 'minor', 'micro', 'releaselevel', 'serial')
-        EXTENSION_SUFFIX = '.extension-suffix.so'
-        STABLE_ABI_SUFFIX = '.stable-abi-suffix.so'
+        SUFFIX = '.pyd' if is_windows() else '.so'
+        EXTENSION_SUFFIX = '.extension-suffix' + SUFFIX
+        STABLE_ABI_SUFFIX = '.stable-abi-suffix' + SUFFIX
         # macOS framework builds put libpython in PYTHONFRAMEWORKPREFIX.
         LIBDIR = (sysconfig.get_config_var('PYTHONFRAMEWORKPREFIX') or
                   sysconfig.get_config_var('LIBDIR'))
+
+        # Not available on Windows
+        abiflags = getattr(sys, 'abiflags', 't' if sysconfig.get_config_var('Py_GIL_DISABLED') else '')
+
+        if is_windows() and not sysconfig.get_platform().startswith('mingw'):
+            # The config describes the DLLs, even if the linker needs an import
+            # library. sysconfig does not provide (correct) paths to them.
+            threaded = 't' if 't' in abiflags else ''
+            major, minor = sys.version_info[:2]
+            libpython = {
+                'dynamic': os.path.join(sys.base_prefix, f'python{major}{minor}{threaded}.dll'),
+                'dynamic_stableabi': os.path.join(sys.base_prefix, f'python{major}{threaded}.dll'),
+            }
+        else:
+            libpython = {
+                'dynamic': os.path.join(LIBDIR, sysconfig.get_config_var('LDLIBRARY')),
+                'static': os.path.join(LIBDIR, sysconfig.get_config_var('LIBRARY')),
+            }
+            # MinGW Python uses ABI3LDLIBRARY
+            py3library = sysconfig.get_config_var('ABI3LDLIBRARY') or sysconfig.get_config_var('PY3LIBRARY')
+            if py3library:
+                libpython['dynamic_stableabi'] = os.path.join(LIBDIR, py3library)
 
         python_build_config = {
             'schema_version': '1.0',
@@ -3382,7 +3404,7 @@ class AllPlatformTests(BasePlatformTests):
                 if not attr.startswith('__')
             },
             'abi': {
-                'flags': list(sys.abiflags),
+                'flags': list(abiflags),
                 'extension_suffix': EXTENSION_SUFFIX,
                 'stable_abi_suffix': STABLE_ABI_SUFFIX,
             },
@@ -3391,11 +3413,10 @@ class AllPlatformTests(BasePlatformTests):
                 'bytecode': ['.pyc'],
                 'optimized_bytecode': ['.pyc'],
                 'debug_bytecode': ['.pyc'],
-                'extensions': [EXTENSION_SUFFIX, STABLE_ABI_SUFFIX, '.so'],
+                'extensions': [EXTENSION_SUFFIX, STABLE_ABI_SUFFIX, SUFFIX],
             },
             'libpython': {
-                'dynamic': os.path.join(LIBDIR, sysconfig.get_config_var('LDLIBRARY')),
-                'static': os.path.join(LIBDIR, sysconfig.get_config_var('LIBRARY')),
+                **libpython,
                 # set it to False on PyPy, since dylib is optional, but also
                 # the value is currently wrong:
                 # https://github.com/pypy/pypy/issues/5249
@@ -3406,10 +3427,6 @@ class AllPlatformTests(BasePlatformTests):
             }
         }
 
-        py3library = sysconfig.get_config_var('PY3LIBRARY')
-        if py3library is not None:
-            python_build_config['libpython']['dynamic_stableabi'] = os.path.join(LIBDIR, py3library)
-
         build_stable_abi = sysconfig.get_config_var('Py_GIL_DISABLED') != 1 or sys.version_info >= (3, 15)
         intro_installed_file = os.path.join(self.builddir, 'meson-info', 'intro-installed.json')
         expected_files = [
@@ -3419,13 +3436,16 @@ class AllPlatformTests(BasePlatformTests):
             expected_files += [
                 os.path.join(self.builddir, 'foo_stable' + STABLE_ABI_SUFFIX),
             ]
-        if is_cygwin():
+        if is_windows() or is_cygwin():
+            cc = detect_c_compiler(get_fake_env(), MachineChoice.HOST)
+            is_msvc_like = isinstance(cc.linker, linkers.VisualStudioLikeLinkerMixin)
+            implib_suffix = '.lib' if is_msvc_like else '.dll.a'
             expected_files += [
-                os.path.join(self.builddir, 'foo' + EXTENSION_SUFFIX.replace('.so', '.dll.a')),
+                os.path.join(self.builddir, 'foo' + EXTENSION_SUFFIX.replace(SUFFIX, implib_suffix)),
             ]
             if build_stable_abi:
                 expected_files += [
-                    os.path.join(self.builddir, 'foo_stable' + STABLE_ABI_SUFFIX.replace('.so', '.dll.a')),
+                    os.path.join(self.builddir, 'foo_stable' + STABLE_ABI_SUFFIX.replace(SUFFIX, implib_suffix)),
                 ]
 
         for with_pkgconfig in (False, True):
@@ -3437,6 +3457,7 @@ class AllPlatformTests(BasePlatformTests):
                     python_build_config['c_api']['pkgconfig_path'] = libpc
                 # Old Ubuntu versions have incorrect LIBDIR, skip testing non-pkgconfig variant there.
                 elif not os.path.exists(python_build_config['libpython']['dynamic']):
+                    self.assertFalse(is_windows(), 'libpython.dynamic does not exist')
                     raise SkipTest('non-pkgconfig subtest skipped because of wrong LIBDIR')
 
                 with tempfile.NamedTemporaryFile(mode='w', delete=False, encoding='utf-8') as python_build_config_file:
@@ -3472,6 +3493,9 @@ class AllPlatformTests(BasePlatformTests):
                                 cross_file.flush()
 
                             extra_args = ['--cross-file', cross_file.name]
+                            if is_windows():
+                                # With a debug CRT, pyconfig.h requires a debug build of Python
+                                extra_args += ['-Dbuildtype=release']
                             if not build_config_via_cross:
                                 extra_args += ['--python.build-config', python_build_config_file.name]
 
