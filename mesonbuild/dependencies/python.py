@@ -15,6 +15,7 @@ from .factory import DependencyFactory
 from .framework import ExtraFrameworkDependency
 from .pkgconfig import PkgConfigDependency
 from ..envconfig import detect_cpu_family
+from ..linkers import VisualStudioLikeLinkerMixin
 from ..mesonlib import MachineChoice
 from ..programs import ExternalProgram
 from ..options import OptionKey
@@ -360,7 +361,16 @@ class _PythonDependencyBase(_Base):
             else:
                 key = 'dynamic'
             path = self.build_config['libpython'][key]
+            if not self.static and isinstance(self.get_compiler().linker, VisualStudioLikeLinkerMixin):
+                # These linkers need an import library rather than the DLL
+                # (ref. `CLikeCompiler.get_library_naming`).
+                # build-details.json does not list it, but it has the same
+                # name, e.g. python3t.dll -> libs/python3t.lib.
+                path = os.fspath(self.build_config.base_prefix / 'libs' / f'{Path(path).stem}.lib')
             path = environment.get_sys_root_path(self.for_machine, path)
+            if not os.path.isfile(path):
+                mlog.log(f'Could not find Python3 library {path!r}')
+                return None
             return [path]
 
         if self.platform.startswith('win'):
