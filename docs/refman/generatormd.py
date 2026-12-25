@@ -383,7 +383,7 @@ class GeneratorMD(GeneratorBase):
             obj_file = self._gen_filename(self._gen_object_file_id(obj), extension='html')
             data[f'@{obj.name}'] = obj_file
             for m in obj.methods:
-                data[f'{obj.name}.{m.name}'] = f'{obj_file}#{obj.name}{m.name}'
+                data[f'{obj.name}.{m.name}'] = f'{obj_file}#{obj.name}{m.name.strip("[]")}'
 
         # Functions
         funcs_file = self._gen_filename(f'root.{_OBJ_ID_MAP[ObjectType.FUNCTIONS]}', extension='html')
