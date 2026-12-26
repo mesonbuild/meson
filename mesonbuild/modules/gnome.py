@@ -881,8 +881,6 @@ class GnomeModule(ExtensionModule):
             if isinstance(girtarget, Executable):
                 ret += ['--program', girtarget]
             else:
-                # Because of https://gitlab.gnome.org/GNOME/gobject-introspection/merge_requests/72
-                # we can't use the full path until this is merged.
                 libpath = os.path.join(girtarget.get_builddir(), girtarget.get_filename())
                 # Must use absolute paths here because g-ir-scanner will not
                 # add them to the runtime path list if they're relative. This
@@ -893,9 +891,19 @@ class GnomeModule(ExtensionModule):
                     # generated libraries instead of any possibly installed system/prefix
                     # ones.
                     ret += ["-L{}/{}".format(build_root, os.path.dirname(libpath))]
-                    libname = girtarget.get_basename()
+                    # If the import filename comes from Rust, it won't match
+                    # g-ir-scanner's lookup logic (it detects only plain libs
+                    # at the temporary build stage).
+                    libname = girtarget.get_import_filename()
+                    if libname and libname.endswith('.dll.lib'):
+                        # FIXME: requires gating behind version check,
+                        # if failed the project should refuse to build
+                        # See https://gitlab.gnome.org/GNOME/gobject-introspection/-/merge_requests/572
+                        libname = os.path.join(build_root, girtarget.get_builddir(), libname)
+                    else:
+                        libname = girtarget.get_basename()
                 else:
-                    libname = os.path.join(f"{build_root}/{libpath}")
+                    libname = os.path.join(build_root, libpath)
                 ret += ['--library', libname]
                 # Needed for the following binutils bug:
                 # https://github.com/mesonbuild/meson/issues/1911
