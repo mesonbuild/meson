@@ -4582,6 +4582,24 @@ class AllPlatformTests(BasePlatformTests):
             self._run([*self.meson_command, 'compile', '-C', self.builddir, '--vs-args=-t:{}:Clean'.format(re.sub(r'[\%\$\@\;\.\(\)\']', '_', get_exe_name('trivialprog')))])
             self.assertPathDoesNotExist(os.path.join(self.builddir, get_exe_name('trivialprog')))
 
+    def test_meson_compile_moved_builddir(self):
+        if self.backend is Backend.xcode:
+            raise SkipTest('Xcode backend does not resolve target paths from introspection data.')
+
+        testdir = os.path.join(self.common_test_dir, '1 trivial')
+        self.init(testdir)
+
+        oldbuilddir = self.builddir
+        self.new_builddir()
+        shutil.rmtree(self.builddir)
+        shutil.move(oldbuilddir, self.builddir)
+
+        with self.assertRaises(subprocess.CalledProcessError) as cm:
+            self._run([*self.meson_command, 'compile', '-C', self.builddir, 'trivialprog'])
+        self.assertIn('appears to have been moved', cm.exception.stdout)
+        self.assertIn('fresh `meson setup`', cm.exception.stdout)
+        self.assertNotIn('Traceback', cm.exception.stdout)
+
     def test_spurious_reconfigure_built_dep_file(self):
         testdir = os.path.join(self.unit_test_dir, '73 dep files')
 
