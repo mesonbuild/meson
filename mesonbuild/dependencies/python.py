@@ -14,7 +14,6 @@ from .detect import packages
 from .factory import DependencyFactory
 from .framework import ExtraFrameworkDependency
 from .pkgconfig import PkgConfigDependency
-from ..envconfig import detect_cpu_family
 from ..mesonlib import MachineChoice
 from ..programs import ExternalProgram
 from ..options import OptionKey
@@ -454,7 +453,7 @@ class _PythonDependencyBase(_Base):
             mlog.log(str(e))
             self.is_found = False
             return
-        arch = detect_cpu_family(env.coredata.compilers.host)
+        arch = env.machines[self.for_machine].cpu_family
         if arch != pyarch:
             mlog.log('Need', mlog.bold(self.name), f'for {arch}, but found {pyarch}')
             self.is_found = False
