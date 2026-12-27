@@ -7,7 +7,6 @@ import typing as T
 import os
 import re
 
-from ..envconfig import detect_cpu_family
 from ..mesonlib import Popen_safe
 from .base import DependencyCandidate, DependencyException, DependencyMethods, detect_compiler, SystemDependency
 from .configtool import ConfigToolDependency
@@ -242,7 +241,7 @@ class MSMPIDependency(SystemDependency):
             return
 
         incdir = os.environ.get('MSMPI_INC')
-        arch = detect_cpu_family(self.env.coredata.compilers.host)
+        arch = self.env.machines[self.for_machine].cpu_family
         libdir = None
         if arch == 'x86':
             libdir = os.environ.get('MSMPI_LIB32')
