@@ -52,9 +52,10 @@ class MesonPickler(pickle.Pickler):
     """
 
     def __new__(cls, file: T.IO[bytes], *args: T.Any, **kwargs: T.Any) -> MesonPickler:
-        # PyPy's Pickler.__new__ dislikes having any extra arguments added to __init__,
-        # so drop them here.
-        return super().__new__(cls, file)  # type: ignore[call-arg]
+        # PyPy's Pickler.__new__ is object.__new__, which dislikes having any
+        # extra arguments, so drop them all here. The file is passed to
+        # __init__ by the subclasses.
+        return super().__new__(cls)
 
     def persistent_id(self, obj: object) -> T.Optional[T.Tuple[T.Any, ...]]:
         from .environment import Environment

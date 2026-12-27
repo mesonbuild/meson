@@ -19,6 +19,7 @@ import typing as T
 import unittest
 
 import mesonbuild.mlog
+import mesonbuild.meson_pickle
 import mesonbuild.depfile
 import mesonbuild.dependencies.base
 import mesonbuild.dependencies.dev
@@ -234,6 +235,21 @@ class InternalTests(unittest.TestCase):
         with self.subTest('empty paths'):
             envvars = env.get_env_for_paths(set(), set()).get_env({})
             self.assertEqual(envvars, {})
+
+    def test_meson_pickle_dump_load(self):
+        # Regression test for #16476: on PyPy, pickle.Pickler.__new__ is
+        # object.__new__, so MesonPickler.__new__ must not forward the file
+        # (or the env added by subclasses) to it.
+        env = get_fake_env('/tmp', '/tmp/build', '/tmp/prefix')
+        buf = io.BytesIO()
+        mesonbuild.meson_pickle.dump({'a': [1, 2]}, buf, env)
+        buf.seek(0)
+        self.assertEqual(
+            mesonbuild.meson_pickle.load_unchecked(buf, env), {'a': [1, 2]})
+        buf = io.BytesIO()
+        mesonbuild.meson_pickle.dump([3], buf)
+        buf.seek(0)
+        self.assertEqual(mesonbuild.meson_pickle.load_unchecked(buf), [3])
 
     def test_version_number(self):
         self.assertEqual(search_version('foobar 1.2.3'), '1.2.3')
