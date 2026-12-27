@@ -46,8 +46,8 @@ from mesonbuild.interpreterbase import (
 )
 from mesonbuild.mesonlib import (
     FileMode, LibType, MachineChoice, PerMachine, SimpleABC, Version, is_windows, is_osx,
-    is_cygwin, is_openbsd, is_sunos, search_version, MesonException, EnvironmentException, python_command,
-    version_check_to_range,
+    is_cygwin, is_openbsd, search_version, MesonException, EnvironmentException, python_command,
+    version_check_to_range, is_sunos,
 )
 from mesonbuild.options import OptionKey, UserBooleanOption
 from mesonbuild.interpreter.type_checking import (
@@ -615,6 +615,31 @@ Thread model: posix'''), '21.9.0')
 
         with mock.patch.object(cc, 'links', fake_links):
             cc.find_library('foo', [])
+
+    def test_find_library_elf_class(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            lib32 = Path(tmpdir) / 'lib32'
+            lib64 = Path(tmpdir) / 'lib64'
+            lib32.mkdir()
+            lib64.mkdir()
+            (lib32 / 'libfoo.so').write_bytes(b'\x7fELF\x01')
+            (lib64 / 'libfoo.so').write_bytes(b'\x7fELF\x02')
+            (lib32 / 'libscript.so').write_text('GROUP ( libfoo.so )', encoding='ascii')
+
+            # A failed sizeof probe gives us no reason to reject the first file.
+            for size, first, second, expected in [(8, lib32, lib64, lib64),
+                                                  (4, lib64, lib32, lib32),
+                                                  (-1, lib64, lib32, lib64)]:
+                cc = self._fake_gnu_cc()
+                cc.info.system = 'linux'
+                with self.subTest(size=size), mock.patch.object(cc, 'sizeof', return_value=(size, False)), \
+                        mock.patch.object(cc, 'links') as links:
+                    dirs = [str(first), str(second)]
+                    found = cc.find_library('foo', dirs, ignore_system_dirs=True, skip_link_check=True)
+                    self.assertEqual(found, [(expected / 'libfoo.so').as_posix()])
+                    found = cc.find_library('script', dirs, ignore_system_dirs=True, skip_link_check=True)
+                    self.assertEqual(found, [(lib32 / 'libscript.so').as_posix()])
+                    links.assert_not_called()
 
     def test_compiler_args_class_gnuld(self):
         ## Test --start/end-group
