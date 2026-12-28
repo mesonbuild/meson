@@ -56,7 +56,6 @@ def check_blas_machine_file(name: str, props: dict) -> T.Tuple[bool, T.List[str]
     else:
         raise mesonlib.MesonBugException('issue with openblas dependency detection, should not '
                                          'be possible to reach this else clause')
-    return (False, [])
 
 
 class BLASLAPACKMixin(BLASLAPACKMixinBase, metaclass=abc.ABCMeta):
@@ -163,7 +162,7 @@ class OpenBLASSystemDependency(OpenBLASMixin, SystemDependency):
             self.detect(extra_libdirs)
 
         if self.is_found:
-            self.version = self.detect_openblas_version()
+            self.version = self.detect_openblas_version() or 'unknown'
 
     def detect(self, lib_dirs: T.Optional[T.List[str]] = None, inc_dirs: T.Optional[T.List[str]] = None) -> None:
         if lib_dirs is None:
@@ -201,7 +200,7 @@ class OpenBLASSystemDependency(OpenBLASMixin, SystemDependency):
             libdir, incdir = _dirs
             self.detect([libdir], [incdir])
 
-    def detect_openblas_version(self) -> str:
+    def detect_openblas_version(self) -> T.Optional[str]:
         v, _ = self.clib_compiler.get_define('OPENBLAS_VERSION',
                                              f'#include <{self._openblas_config_header}>',
                                              [], [self])
@@ -727,9 +726,9 @@ def openblas_factory(env: Environment,
     candidates: T.List[DependencyGenerator] = []
 
     if DependencyMethods.PKGCONFIG in methods:
-        for pkg in ['openblas64', 'openblas_ilp64', 'openblas']:
-            candidates.append(DependencyCandidate.from_dependency(
-                pkg, OpenBLASPkgConfigDependency, (env, kwargs)))
+        candidates.extend(DependencyCandidate.from_dependency(
+            pkg, OpenBLASPkgConfigDependency, (env, kwargs))
+            for pkg in ['openblas64', 'openblas_ilp64', 'openblas'])
 
     if DependencyMethods.SYSTEM in methods:
         candidates.append(DependencyCandidate.from_dependency(
@@ -751,9 +750,9 @@ def netlib_blas_factory(env: Environment,
     candidates: T.List[DependencyGenerator] = []
 
     if DependencyMethods.PKGCONFIG in methods:
-        for pkg in ['blas64-netlib', 'blas-netlib', 'blas64', 'blas']:
-            candidates.append(DependencyCandidate.from_dependency(
-                pkg, NetlibBLASPkgConfigDependency, (env, kwargs)))
+        candidates.extend(DependencyCandidate.from_dependency(
+            pkg, NetlibBLASPkgConfigDependency, (env, kwargs))
+            for pkg in ['blas64-netlib', 'blas-netlib', 'blas64', 'blas'])
 
     if DependencyMethods.SYSTEM in methods:
         candidates.append(DependencyCandidate.from_dependency(
@@ -769,9 +768,9 @@ def netlib_lapack_factory(env: Environment,
     candidates: T.List[DependencyGenerator] = []
 
     if DependencyMethods.PKGCONFIG in methods:
-        for pkg in ['lapack64-netlib', 'lapack-netlib', 'lapack64', 'lapack']:
-            candidates.append(DependencyCandidate.from_dependency(
-                pkg, NetlibLAPACKPkgConfigDependency, (env, kwargs)))
+        candidates.extend(DependencyCandidate.from_dependency(
+            pkg, NetlibLAPACKPkgConfigDependency, (env, kwargs))
+            for pkg in ['lapack64-netlib', 'lapack-netlib', 'lapack64', 'lapack'])
 
     if DependencyMethods.SYSTEM in methods:
         candidates.append(DependencyCandidate.from_dependency(
@@ -787,9 +786,9 @@ def flexiblas_factory(env: Environment,
     candidates: T.List[DependencyGenerator] = []
 
     if DependencyMethods.PKGCONFIG in methods:
-        for pkg in ['flexiblas64', 'flexiblas']:
-            candidates.append(DependencyCandidate.from_dependency(
-                pkg, FlexiBLASPkgConfigDependency, (env, kwargs)))
+        candidates.append(DependencyCandidate.from_dependency(
+            pkg, FlexiBLASPkgConfigDependency, (env, kwargs))
+            for pkg in ['flexiblas64', 'flexiblas'])
 
     return candidates
 
