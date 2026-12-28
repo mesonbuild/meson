@@ -1844,9 +1844,25 @@ def dump_conf_header(ofilename: str, cdata: ConfigurationData,
     replace_if_different(ofilename, ofilename_tmp)
 
 
+def _replace_file(src: str, dst: str) -> None:
+    try:
+        os.replace(src, dst)
+    except PermissionError:
+        # Unlike POSIX, Windows refuses to replace a read-only file.
+        if not is_windows() or os.access(dst, os.W_OK):
+            raise
+        old_mode = stat.S_IMODE(os.stat(dst).st_mode)
+        os.chmod(dst, old_mode | stat.S_IWRITE)
+        try:
+            os.replace(src, dst)
+        except OSError:
+            os.chmod(dst, old_mode)
+            raise
+
+
 def replace_if_different(dst: str, dst_tmp: str) -> None:
-    # If contents are identical, don't touch the file to prevent
-    # unnecessary rebuilds.
+    # If contents are identical, only update the mode. Keeping the mtime
+    # prevents unnecessary rebuilds.
     different = True
     try:
         with open(dst, 'rb') as f1, open(dst_tmp, 'rb') as f2:
@@ -1854,10 +1870,15 @@ def replace_if_different(dst: str, dst_tmp: str) -> None:
                 different = False
     except FileNotFoundError:
         pass
+
     if different:
-        os.replace(dst_tmp, dst)
-    else:
-        os.unlink(dst_tmp)
+        _replace_file(dst_tmp, dst)
+        return
+
+    new_mode = stat.S_IMODE(os.stat(dst_tmp).st_mode)
+    if new_mode != stat.S_IMODE(os.stat(dst).st_mode):
+        os.chmod(dst, new_mode)
+    windows_proof_rm(dst_tmp)
 
 
 def listify(item: T.Any, flatten: bool = True) -> T.List[T.Any]:

@@ -674,6 +674,24 @@ class LinuxlikeTests(BasePlatformTests):
         self.assertPathDoesNotExist(os.path.join(self.builddir, 'user@exe/user-unity.c'))
         self.build()
 
+    def test_configure_file_mode_change(self):
+        with tempfile.TemporaryDirectory() as src:
+            (Path(src) / 'meson.build').write_text(
+                "project('modes')\n"
+                "configure_file(input: 'script.in', output: 'script', configuration: {'VALUE': 'ok'})\n",
+                encoding='utf-8')
+            script = Path(src) / 'script.in'
+            script.write_text('#!/bin/sh\necho @VALUE@\n', encoding='utf-8')
+            script.chmod(0o644)
+            self.init(src)
+            output = Path(self.builddir) / 'script'
+            os.utime(output, (1000000000, 1000000000))
+            before = output.stat()
+            script.chmod(0o755)
+            self.init(src, extra_args=['--reconfigure'])
+            self.assertEqual(stat.S_IMODE(output.stat().st_mode), 0o755)
+            self.assertEqual(output.stat().st_mtime_ns, before.st_mtime_ns)
+
     def test_installed_modes(self):
         '''
         Test that files installed by these tests have the correct permissions.
