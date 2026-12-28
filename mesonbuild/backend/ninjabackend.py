@@ -2489,8 +2489,7 @@ class NinjaBackend(backends.Backend):
         assert isinstance(num_pools, int)
         if 'java' in self.environment.coredata.compilers[self.environment.machine_map.host]:
             self.generate_java_link()
-        for for_machine in MachineChoice:
-            static_linker = self.build.static_linker[for_machine]
+        for for_machine, static_linker in self.build.static_linker.items():
             if static_linker is None:
                 continue
             rule = 'STATIC_LINKER{}'.format(self.get_rule_suffix(for_machine))

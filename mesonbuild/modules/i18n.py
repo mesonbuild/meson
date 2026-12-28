@@ -308,7 +308,7 @@ class I18nModule(ExtensionModule):
             raise InvalidArguments('i18n.merge_file: "install_dir" keyword argument must be set when "install" is true.')
 
         if self.tools['msgfmt'] is None or not self.tools['msgfmt'].found():
-            self.tools['msgfmt'] = state.find_program('msgfmt', for_machine=mesonlib.MachineChoice.BUILD)
+            self.tools['msgfmt'] = state.find_program('msgfmt', for_machine=state.machine_map.build)
         if isinstance(self.tools['msgfmt'], ExternalProgram):
             try:
                 have_version = self.tools['msgfmt'].get_version()
@@ -381,7 +381,7 @@ class I18nModule(ExtensionModule):
     def gettext(self, state: 'ModuleState', args: T.Tuple[str], kwargs: 'Gettext') -> ModuleReturnValue:
         for tool, strict in [('msgfmt', True), ('msginit', False), ('msgmerge', False), ('xgettext', False)]:
             if self.tools[tool] is None:
-                self.tools[tool] = state.find_program(tool, required=False, for_machine=mesonlib.MachineChoice.BUILD)
+                self.tools[tool] = state.find_program(tool, required=False, for_machine=state.machine_map.build)
             # still not found?
             if not self.tools[tool].found():
                 if strict:
@@ -505,7 +505,7 @@ class I18nModule(ExtensionModule):
             raise InvalidArguments('i18n.itstool_join: "install_dir" keyword argument must be set when "install" is true.')
 
         if self.tools['itstool'] is None:
-            self.tools['itstool'] = state.find_program('itstool', for_machine=mesonlib.MachineChoice.BUILD)
+            self.tools['itstool'] = state.find_program('itstool', for_machine=state.machine_map.build)
         mo_targets = kwargs['mo_targets']
         its_files = kwargs.get('its_files', [])
 
@@ -577,7 +577,7 @@ class I18nModule(ExtensionModule):
     def xgettext(self, state: ModuleState, args: T.Tuple[str, T.List[SourcesType]], kwargs: XgettextProgramT) -> build.CustomTarget:
         toolname = 'xgettext'
         if self.tools[toolname] is None or not self.tools[toolname].found():
-            self.tools[toolname] = state.find_program(toolname, required=True, for_machine=mesonlib.MachineChoice.BUILD)
+            self.tools[toolname] = state.find_program(toolname, required=True, for_machine=state.machine_map.build)
 
         if kwargs['install'] and not kwargs['install_dir']:
             raise InvalidArguments('i18n.xgettext: "install_dir" keyword argument must be set when "install" is true.')

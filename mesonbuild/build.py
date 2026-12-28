@@ -23,10 +23,10 @@ from . import programs
 from .environment import MachineMap
 from .mesonlib import (
     as_posix, HoldableObject, SecondLevelHolder, SimpleABC, SubProject,
-    File, MesonException, MachineChoice, ThreeMachineChoice, PerMachine,
+    File, MesonException, MachineChoice, ThreeMachineChoice,
     OrderedSet, classify_unity_sources, ROOT_SUBPROJECT,
     get_filenames_templates_dict, substitute_values, has_path_sep,
-    is_parent_path, relpath, PerMachineDefaultable,
+    is_parent_path, relpath,
     MesonBugException, EnvironmentVariables, lazy_property,
     unwrap,
 )
@@ -472,8 +472,12 @@ class BuildProject:
     orig_for_machine: MachineChoice
     for_machine: MachineChoice
     subdir: str
-    project_args: PerMachine[T.Dict[Language, T.List[str]]] = field(default_factory=lambda: PerMachine({}, {}))
-    project_link_args: PerMachine[T.Dict[Language, T.List[str]]] = field(default_factory=lambda: PerMachine({}, {}))
+    # These are keyed by the requested value of "native:", not by the actual
+    # machine, so they always have both entries.
+    project_args: T.Dict[MachineChoice, T.Dict[Language, T.List[str]]] = field(
+        default_factory=lambda: {MachineChoice.BUILD: {}, MachineChoice.HOST: {}})
+    project_link_args: T.Dict[MachineChoice, T.Dict[Language, T.List[str]]] = field(
+        default_factory=lambda: {MachineChoice.BUILD: {}, MachineChoice.HOST: {}})
     summary: Summary = field(default_factory=Summary)
 
     @lazy_property
@@ -500,6 +504,13 @@ class Build:
     all dependencies and so on.
     """
 
+    # Dictionaries keyed by MachineChoice.  Subprojects work on
+    # their own copy of the entries, which is merged back only on success.
+    _PER_MACHINE_DICTS = frozenset({
+        'projects', 'static_linker', 'find_overrides', 'searched_programs',
+        'stdlibs', 'dependency_overrides', 'global_args', 'global_link_args',
+    })
+
     def __init__(self, environment: Environment):
         self.for_machine = MachineChoice.HOST
         self.version = coredata.version
@@ -507,11 +518,15 @@ class Build:
         self.project_name = 'name of master project'
         self.project_version: T.Optional[str] = None
         self.environment = environment
-        self.projects: PerMachine[T.Dict[SubProject, BuildProject]] = PerMachine({}, {})
+        # There is no BUILD entry unless cross compiling
+        machines = list(environment.coredata.compilers)
+        self.projects: T.Dict[MachineChoice, T.Dict[SubProject, BuildProject]] = {m: {} for m in machines}
         self.targets: dict[str, Target] = {}
         self.targetnames: T.Set[T.Tuple[str, str]] = set() # Set of executable names and their subdir
-        self.global_args: PerMachine[T.Dict[Language, T.List[str]]] = PerMachine({}, {})
-        self.global_link_args: PerMachine[T.Dict[Language, T.List[str]]] = PerMachine({}, {})
+        # These are keyed by the requested value of "native:", not by the actual
+        # machine, so they always have both entries.
+        self.global_args: T.Dict[MachineChoice, T.Dict[Language, T.List[str]]] = {MachineChoice.BUILD: {}, MachineChoice.HOST: {}}
+        self.global_link_args: T.Dict[MachineChoice, T.Dict[Language, T.List[str]]] = {MachineChoice.BUILD: {}, MachineChoice.HOST: {}}
         self.tests: T.List['Test'] = []
         self.benchmarks: T.List['Test'] = []
         self.headers: T.List[Headers] = []
@@ -519,7 +534,7 @@ class Build:
         self.emptydir: T.List[EmptyDir] = []
         self.data: T.List[Data] = []
         self.symlinks: T.List[SymlinkData] = []
-        self.static_linker: PerMachine[T.Optional[StaticLinker]] = PerMachine(None, None)
+        self.static_linker: T.Dict[MachineChoice, T.Optional[StaticLinker]] = {m: None for m in machines}
         self.subproject_dir = ''
         self.install_scripts: T.List[InstallScript] = []
         self.postconf_scripts: T.List['ExecutableSerialisation'] = []
@@ -529,18 +544,12 @@ class Build:
         self.dep_manifest: T.Dict[str, DepManifest] = {}
         self.test_setups: T.Dict[str, TestSetup] = {}
         self.test_setup_default_name: str | None = None
-        self.find_overrides: PerMachine[T.Dict[str, programs.Program]] = PerMachineDefaultable.default(
-            environment.is_cross_build(), {}, {})
+        self.find_overrides: T.Dict[MachineChoice, T.Dict[str, programs.Program]] = {m: {} for m in machines}
         # The list of all programs that have been searched for.
-        self.searched_programs: PerMachine[T.Set[str]] = PerMachineDefaultable.default(
-            environment.is_cross_build(), set(), set())
+        self.searched_programs: T.Dict[MachineChoice, T.Set[str]] = {m: set() for m in machines}
 
-        # If we are doing a cross build we need two caches, if we're doing a
-        # build == host compilation the both caches should point to the same place.
-        self.stdlibs: PerMachine[T.Dict[str, dependencies.Dependency]] = PerMachineDefaultable.default(
-            environment.is_cross_build(), {}, {})
-        self.dependency_overrides: PerMachine[T.Dict[T.Tuple, DependencyOverride]] = PerMachineDefaultable.default(
-            environment.is_cross_build(), {}, {})
+        self.stdlibs: T.Dict[MachineChoice, T.Dict[str, dependencies.Dependency]] = {m: {} for m in machines}
+        self.dependency_overrides: T.Dict[MachineChoice, T.Dict[T.Tuple, DependencyOverride]] = {m: {} for m in machines}
 
         self.devenv: T.List[EnvironmentVariables] = []
         self.machine_map = self.environment.machine_map
@@ -581,6 +590,8 @@ class Build:
         for k, v in self.__dict__.items():
             if k == 'environment':
                 other.environment = self.environment
+            elif k in self._PER_MACHINE_DICTS:
+                other.__dict__[k] = {m: copy.copy(entry) for m, entry in v.items()}
             else:
                 other.__dict__[k] = copy.copy(v)
         return other
@@ -609,13 +620,9 @@ class Build:
             if k in {'global_args', 'global_link_args', 'environment'}:
                 continue
 
-            if isinstance(v, PerMachine):
-                dest = self.__dict__[k]
-                if dest.host is dest.build:
-                    dest.host = v.build
-                elif v.host is not v.build:
-                    dest.host = v.host
-                dest.build = v.build
+            if k in self._PER_MACHINE_DICTS:
+                # Update in place, because ModuleState holds a reference
+                self.__dict__[k].update(v)
             else:
                 self.__dict__[k] = v
 
@@ -623,11 +630,9 @@ class Build:
         for_machine = self.machine_map[compiler.for_machine]
         if self.static_linker[for_machine] is None and compiler.needs_static_linker():
             self.static_linker[for_machine] = detect_static_linker(self.environment, compiler)
-            if self.machine_map.build is self.machine_map.host:
-                self.static_linker.build = self.static_linker.host
 
     def get_project(self) -> str:
-        return self.projects.host[ROOT_SUBPROJECT].name
+        return self.projects[self.environment.machine_map.host][ROOT_SUBPROJECT].name
 
     def get_subproject_dir(self) -> str:
         return self.subproject_dir

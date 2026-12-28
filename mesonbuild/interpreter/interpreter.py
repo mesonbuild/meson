@@ -784,8 +784,8 @@ class Interpreter(InterpreterBase, HoldableObject):
 
     def _compiled_exe_error(self, cmd: T.Union[Program, build.Executable]) -> T.NoReturn:
         descr = cmd.name if isinstance(cmd, build.Executable) else cmd.description()
-        for for_machine in MachineChoice:
-            for name, exe in self.build.find_overrides[for_machine].items():
+        for overrides in self.build.find_overrides.values():
+            for name, exe in overrides.items():
                 if cmd == exe:
                     raise InterpreterException(f'Program {name!r} was overridden with the compiled executable {descr!r} and therefore cannot be used during configuration')
         raise InterpreterException(f'Program {descr!r} is a compiled executable and therefore cannot be used during configuration')
@@ -1533,8 +1533,8 @@ class Interpreter(InterpreterBase, HoldableObject):
                 self.summary_impl('User defined options', values, bool_yn=False, list_sep=None)
         # Print all summaries, main project last.
         mlog.log('')  # newline
-        for for_machine in MachineChoice:
-            for name, project in self.build.projects[for_machine].items():
+        for for_machine, projects in self.build.projects.items():
+            for name, project in projects.items():
                 if name != mesonlib.ROOT_SUBPROJECT:
                     assert self.subprojects[for_machine][name].found()
                     project.dump_summary()

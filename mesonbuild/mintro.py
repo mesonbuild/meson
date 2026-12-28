@@ -431,8 +431,9 @@ def list_projinfo(coredata: cdata.CoreData, builddata: build.Build, backend: bac
 
     subprojects = []
     seen = set([''])
-    for k, build_proj in itertools.chain(builddata.projects.host.items(),
-                                         builddata.projects.build.items()):
+    machine_map = builddata.environment.machine_map
+    for k, build_proj in itertools.chain(builddata.projects[machine_map.host].items(),
+                                         builddata.projects[machine_map.build].items()):
         if k in seen:
             continue
         seen.add(k)

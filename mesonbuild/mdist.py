@@ -395,7 +395,7 @@ def run(options: argparse.Namespace) -> int:
     extra_meson_args = []
     if options.include_subprojects:
         resolver = wrap.Resolver(src_root, b.subproject_dir, silent=True)
-        for sub in set(itertools.chain(b.projects.host, b.projects.build)):
+        for sub in set(itertools.chain.from_iterable(b.projects.values())):
             if not sub:
                 continue
 
