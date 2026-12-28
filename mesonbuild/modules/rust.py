@@ -647,8 +647,9 @@ class RustModule(ExtensionModule):
     def __init__(self, interpreter: Interpreter) -> None:
         super().__init__(interpreter)
         self._bindgen_bin: T.Optional[Program] = None
-        if 'rust' in interpreter.compilers.host:
-            rustc = T.cast('RustCompiler', interpreter.compilers.host['rust'])
+        host_compilers = interpreter.compilers[interpreter.build.machine_map.host]
+        if 'rust' in host_compilers:
+            rustc = T.cast('RustCompiler', host_compilers['rust'])
             self._bindgen_rust_target = 'nightly' if rustc.is_nightly else rustc.version
         else:
             self._bindgen_rust_target = None
@@ -929,8 +930,9 @@ class RustModule(ExtensionModule):
 
         # Look for --target in the rust command itself if there isn't one passed in clang_args
         target_arg = parse_target(clang_args)
-        if not target_arg and 'rust' in state._interpreter.compilers.host:
-            rust_args = state._interpreter.compilers.host['rust'].get_exe_args()
+        host_compilers = state._interpreter.compilers[state.machine_map.host]
+        if not target_arg and 'rust' in host_compilers:
+            rust_args = host_compilers['rust'].get_exe_args()
             target_arg = parse_target(rust_args)
             if target_arg:
                 clang_args.append(f'--target={target_arg}')

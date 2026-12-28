@@ -2964,6 +2964,7 @@ InstalledDir: /usr/bin'''), '14.0.0-1ubuntu1.1')
         build = mock.Mock()
         build.environment = mock.Mock()
         build.environment.get_source_dir = mock.Mock(return_value='')
+        build.environment.get_coredata.return_value.compilers = {MachineChoice.HOST: {}}
         with mock.patch('mesonbuild.interpreter.Interpreter._redetect_machines', mock.Mock()), \
                 self.assertRaises(mesonbuild.mesonlib.MesonBugException):
             i = mesonbuild.interpreter.Interpreter(build)

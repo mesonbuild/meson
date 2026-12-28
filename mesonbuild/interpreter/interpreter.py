@@ -21,7 +21,7 @@ from .. import envconfig
 from ..wrap import wrap, WrapMode
 from .. import mesonlib
 from ..mesonlib import (EnvironmentVariables, ExecutableSerialisation, MesonBugException, MesonException, HoldableObject,
-                        FileMode, InstallScriptFailure, MachineChoice, PerMachine, PerMachineDefaultable, is_parent_path,
+                        FileMode, InstallScriptFailure, MachineChoice, is_parent_path,
                         listify, has_path_sep, path_has_root, path_is_in_root)
 from ..options import OptionKey
 from ..programs import ExternalProgram, NonExistingExternalProgram, Program
@@ -255,8 +255,8 @@ class Interpreter(InterpreterBase, HoldableObject):
         self.validated_cache: T.Set[str] = set()
         self.project_args_frozen = False
         self.global_args_frozen = False  # implies self.project_args_frozen
-        self.subprojects: PerMachine[T.Dict[str, SubprojectHolder]] = PerMachineDefaultable.default(
-            self.environment.is_cross_build(), {}, {})
+        # There is no BUILD entry unless cross compiling
+        self.subprojects: T.Dict[MachineChoice, T.Dict[str, SubprojectHolder]] = {m: {} for m in self.coredata.compilers}
         self.subproject_stack: T.List[T.Tuple[str, MachineChoice]] = []
         self.configure_file_outputs: T.Dict[str, int] = {}
         # Passed from the outside, only used in subprojects.
@@ -270,7 +270,7 @@ class Interpreter(InterpreterBase, HoldableObject):
         self.build_holder_map()
         self.user_defined_options = user_defined_options
         # Languages added in the current subproject
-        self.compilers: PerMachine[CompilerDict] = PerMachine({}, {})
+        self.compilers: T.Dict[MachineChoice, CompilerDict] = {m: {} for m in self.coredata.compilers}
         self.parse_project()
         self._redetect_machines()
 
@@ -1000,7 +1000,7 @@ class Interpreter(InterpreterBase, HoldableObject):
         # The subprojects dictionary is shared with the subproject's interpreter, so it
         # keeps the nested subprojects even if this one fails.  Remember what was
         # there to forget the rest.
-        configured = {m: set(self.subprojects[m]) for m in MachineChoice}
+        configured = {m: set(subps) for m, subps in self.subprojects.items()}
         try:
             return methods_map[method](subp_name, for_machine, subdir, default_options, kwargs)
         # Invalid code is always an error
@@ -1010,9 +1010,9 @@ class Interpreter(InterpreterBase, HoldableObject):
             if not required:
                 # The Build of the failed subproject is discarded, including the
                 # dependency overrides and the projects of the nested subprojects.
-                for m in MachineChoice:
-                    for name in set(self.subprojects[m]) - configured[m]:
-                        del self.subprojects[m][name]
+                for m, subps in self.subprojects.items():
+                    for name in set(subps) - configured[m]:
+                        del subps[name]
                 with mlog.nested(subp_name):
                     # Suppress the 'ERROR:' prefix because this exception is not
                     # fatal and VS CI treat any logs with "ERROR:" as fatal.
