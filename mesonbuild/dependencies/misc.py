@@ -251,7 +251,7 @@ class PcapDependencyConfigTool(ConfigToolDependency):
         # Since we seem to need to run a program to discover the pcap version,
         # we can't do that when cross-compiling
         # FIXME: this should be handled if we have an exe_wrapper
-        if not self.env.machines.matches_build_machine(self.for_machine):
+        if not self.env.matches_build_machine(self.for_machine):
             return None
 
         v = self.clib_compiler.get_return_value('pcap_lib_version', 'string',
@@ -355,7 +355,7 @@ class CursesConfigToolDependency(ConfigToolDependency):
         # it, but none of the headers or libraries. Ignore /usr/bin because it
         # can only contain this broken configtool script.
         # Homebrew is /usr/local or /opt/homebrew.
-        if env.machines.build and env.machines.build.system == 'darwin':
+        if env.machines[env.machine_map.build].system == 'darwin':
             exclude_paths = ['/usr/bin']
         super().__init__(name, env, kwargs, exclude_paths=exclude_paths)
         if not self.is_found:

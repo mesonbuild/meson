@@ -2728,7 +2728,7 @@ https://gcc.gnu.org/bugzilla/show_bug.cgi?id=47485'''))
             self.generate_java_compile_rule(compiler)
             return
         if langname == 'cs':
-            if self.environment.machines.matches_build_machine(compiler.for_machine):
+            if self.environment.matches_build_machine(compiler.for_machine):
                 self.generate_cs_compile_rule(T.cast('CsCompiler', compiler))
             return
         if langname == 'vala':
@@ -2738,7 +2738,7 @@ https://gcc.gnu.org/bugzilla/show_bug.cgi?id=47485'''))
             self.generate_rust_compile_rules(T.cast('RustCompiler', compiler))
             return
         if langname == 'swift':
-            if self.environment.machines.matches_build_machine(compiler.for_machine):
+            if self.environment.matches_build_machine(compiler.for_machine):
                 self.generate_swift_compile_rules(T.cast('SwiftCompiler', compiler))
             return
         if langname == 'cython':

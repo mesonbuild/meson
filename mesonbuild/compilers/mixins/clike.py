@@ -766,7 +766,7 @@ class CLikeCompiler(Compiler):
         varname = 'has function ' + funcname
         varname = varname.replace(' ', '_')
         if self.is_cross:
-            val = self.environment.properties.host.get(varname, None)
+            val = self.environment.properties[self.for_machine].get(varname, None)
             if val is not None:
                 if isinstance(val, bool):
                     return val, False
@@ -1096,11 +1096,12 @@ class CLikeCompiler(Compiler):
         for p in paths:
             if os.path.isfile(p):
 
-                if env.machines.host.is_darwin() and env.machines.build.is_darwin():
+                host_machine = env.machines[env.machine_map.host]
+                if host_machine.is_darwin() and env.machines[env.machine_map.build].is_darwin():
                     # Run `lipo` and check if the library supports the arch we want
                     archs = mesonlib.darwin_get_object_archs(p)
-                    if not archs or env.machines.host.cpu_family not in archs:
-                        mlog.debug(f'Rejected {p}, supports {archs} but need {env.machines.host.cpu_family}')
+                    if not archs or host_machine.cpu_family not in archs:
+                        mlog.debug(f'Rejected {p}, supports {archs} but need {host_machine.cpu_family}')
                         continue
 
                 return Path(p)

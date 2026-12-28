@@ -18,8 +18,7 @@ from . import machinefile
 from . import options
 
 from .mesonlib import (
-    MesonException, MachineChoice, Popen_safe, PerMachine,
-    PerMachineDefaultable, PerThreeMachineDefaultable, split_args,
+    MesonException, MachineChoice, Popen_safe, split_args,
     MesonBugException, ThreeMachineChoice, path_is_in_root
 )
 from .options import OptionKey
@@ -59,26 +58,17 @@ def _as_str(val: object) -> str:
     return val
 
 
-def _get_env_var(for_machine: MachineChoice, is_cross: bool, var_name: str) -> T.Optional[str]:
+def _get_env_var(for_machine: MachineChoice, var_name: str) -> T.Optional[str]:
     """
     Returns the exact env var and the value.
     """
-    candidates = PerMachine(
-        # The prefixed build version takes priority, but if we are native
-        # compiling we fall back on the unprefixed host version. This
-        # allows native builds to never need to worry about the 'BUILD_*'
-        # ones.
-        ([var_name + '_FOR_BUILD'] if is_cross else [var_name]),
-        # Always just the unprefixed host versions
-        [var_name]
-    )[for_machine]
-    for var in candidates:
-        value = os.environ.get(var)
-        if value is not None:
-            break
-    else:
-        formatted = ', '.join([f'{var!r}' for var in candidates])
-        mlog.debug(f'None of {formatted} are defined in the environment, not changing global flags.')
+    # Only a build machine that is separate from the host machine uses the
+    # '*_FOR_BUILD' variables. This allows native builds to never need to
+    # worry about them.
+    var = var_name + '_FOR_BUILD' if for_machine is MachineChoice.BUILD else var_name
+    value = os.environ.get(var)
+    if value is None:
+        mlog.debug(f'{var!r} is not defined in the environment, not changing global flags.')
         return None
     mlog.debug(f'Using {var!r} from environment with value: {value!r}')
     return value
@@ -176,32 +166,32 @@ class Environment:
         else:
             self.machine_map = MachineMap(MachineChoice.HOST, MachineChoice.HOST, ThreeMachineChoice.HOST)
 
-        ## locally bind some unfrozen configuration
+        # The containers below only have entries for the machines that
+        # self.machine_map refers to; just like self.coredata.compilers, there
+        # is no separate build machine in a native build.
+        build_machine = self.machine_map.build
 
-        # Stores machine infos, the only *three* machine one because we have a
-        # target machine info on for the user (Meson never cares about the
-        # target machine.)
-        machines: PerThreeMachineDefaultable[MachineInfo] = PerThreeMachineDefaultable()
+        # Stores machine infos, the only container that can have an entry for
+        # the target machine, because we have a target machine info only for
+        # the user (Meson never cares about the target machine.)
+        #
+        # The build machine will be fully initialized later using compilers.
+        self.machines: T.Dict[T.Union[MachineChoice, ThreeMachineChoice], MachineInfo] = {
+            build_machine: detect_machine_info()
+        }
 
         # Similar to coredata.compilers, but lower level in that there is no
         # meta data, only names/paths.
-        binaries: PerMachineDefaultable[BinaryTable] = PerMachineDefaultable()
-
-        # Misc other properties about each machine.
-        properties: PerMachineDefaultable[Properties] = PerMachineDefaultable()
-
-        # CMake toolchain variables
-        cmakevars: PerMachineDefaultable[CMakeVariables] = PerMachineDefaultable()
-
-        ## Setup build machine defaults
-
-        # Will be fully initialized later using compilers later.
-        machines.build = detect_machine_info()
-
+        #
         # Just uses hard-coded defaults and environment variables. Might be
         # overwritten by a native file.
-        binaries.build = BinaryTable()
-        properties.build = Properties()
+        self.binaries: T.Dict[MachineChoice, BinaryTable] = {build_machine: BinaryTable()}
+
+        # Misc other properties about each machine.
+        self.properties: T.Dict[MachineChoice, Properties] = {build_machine: Properties()}
+
+        # CMake toolchain variables
+        self.cmakevars: T.Dict[MachineChoice, CMakeVariables] = {build_machine: CMakeVariables()}
 
         # Options with the key parsed into an OptionKey type.
         #
@@ -220,39 +210,34 @@ class Environment:
 
         if self.coredata.config_files is not None:
             config = machinefile.parse_machine_files(self.coredata.config_files, self.source_dir)
-            binaries.build = BinaryTable(config.get('binaries', {}))
-            properties.build = Properties(config.get('properties', {}))
-            cmakevars.build = CMakeVariables(config.get('cmake', {}))
-            self._load_machine_file_options(config, properties.build, self.machine_map.build)
+            self.binaries[build_machine] = BinaryTable(config.get('binaries', {}))
+            self.properties[build_machine] = Properties(config.get('properties', {}))
+            self.cmakevars[build_machine] = CMakeVariables(config.get('cmake', {}))
+            self._load_machine_file_options(config, self.properties[build_machine], build_machine)
 
         ## Read in cross file(s) to override host machine configuration
 
         if self.coredata.cross_files:
             config = machinefile.parse_machine_files(self.coredata.cross_files, self.source_dir)
-            properties.host = Properties(config.get('properties', {}))
-            binaries.host = BinaryTable(config.get('binaries', {}))
-            cmakevars.host = CMakeVariables(config.get('cmake', {}))
+            self.properties[MachineChoice.HOST] = Properties(config.get('properties', {}))
+            self.binaries[MachineChoice.HOST] = BinaryTable(config.get('binaries', {}))
+            self.cmakevars[MachineChoice.HOST] = CMakeVariables(config.get('cmake', {}))
             if 'host_machine' in config:
-                machines.host = MachineInfo.from_literal(config['host_machine'])
+                self.machines[MachineChoice.HOST] = MachineInfo.from_literal(config['host_machine'])
+            else:
+                self.machines[MachineChoice.HOST] = self.machines[build_machine]
             if 'target_machine' in config:
-                machines.target = MachineInfo.from_literal(config['target_machine'])
+                self.machines[ThreeMachineChoice.TARGET] = MachineInfo.from_literal(config['target_machine'])
                 self.machine_map.target = ThreeMachineChoice.TARGET
             # Keep only per machine options from the native file. The cross
             # file takes precedence over all other options.
             for key, value in list(self.options.items()):
                 if self.coredata.optstore.is_per_machine_option(key):
                     self.options[key.as_build()] = value
-            self._load_machine_file_options(config, properties.host, MachineChoice.HOST)
-
-        ## "freeze" now initialized configuration, and "save" to the class.
-
-        self.machines = machines.default_missing()
-        self.binaries = binaries.default_missing()
-        self.properties = properties.default_missing()
-        self.cmakevars = cmakevars.default_missing()
+            self._load_machine_file_options(config, self.properties[MachineChoice.HOST], MachineChoice.HOST)
 
         # Set host machine info for machine-aware handling of directory options
-        self.coredata.optstore.set_host_machine(self.machines.host)
+        self.coredata.optstore.set_host_machine(self.machines[self.machine_map.host])
 
         # Take default value from env if not set in cross/native files or command line.
         self._set_default_options_from_env()
@@ -364,8 +349,8 @@ class Environment:
 
         env_opts: T.DefaultDict[OptionKey, T.List[str]] = collections.defaultdict(list)
 
-        for (evar, keyname), for_machine in itertools.product(opts, MachineChoice):
-            p_env = _get_env_var(for_machine, self.is_cross_build(), evar)
+        for (evar, keyname), for_machine in itertools.product(opts, self.coredata.compilers):
+            p_env = _get_env_var(for_machine, evar)
             if p_env is not None:
                 # these may contain duplicates, which must be removed, else
                 # a duplicates-in-array-option warning arises.
@@ -411,7 +396,7 @@ class Environment:
         # have subtly different behavior. `$CFLAGS` will be
         # added to the linker command line if the compiler
         # acts as a linker driver, `-Dc_args` will not.
-        for (_, keyname), for_machine in itertools.product(NON_LANG_ENV_OPTIONS, MachineChoice):
+        for (_, keyname), for_machine in itertools.product(NON_LANG_ENV_OPTIONS, self.coredata.compilers):
             key = OptionKey.from_string(keyname).evolve(machine=for_machine)
             # Only store options that are not already in self.options,
             # otherwise we'd override the machine files
@@ -430,9 +415,9 @@ class Environment:
         opts = itertools.chain(envconfig.DEPRECATED_ENV_PROG_MAP.items(),
                                envconfig.ENV_VAR_PROG_MAP.items())
 
-        for (name, evars), for_machine in itertools.product(opts, MachineChoice):
+        for (name, evars), for_machine in itertools.product(opts, self.coredata.compilers):
             for evar in evars:
-                p_env = _get_env_var(for_machine, self.is_cross_build(), evar)
+                p_env = _get_env_var(for_machine, evar)
                 if p_env is not None:
                     if os.path.exists(p_env):
                         self.binaries[for_machine].binaries.setdefault(name, [p_env])
@@ -450,9 +435,9 @@ class Environment:
             ('java_home', ['JAVA_HOME'], False),
         ]
 
-        for (name, evars, split), for_machine in itertools.product(opts, MachineChoice):
+        for (name, evars, split), for_machine in itertools.product(opts, self.coredata.compilers):
             for evar in evars:
-                p_env = _get_env_var(for_machine, self.is_cross_build(), evar)
+                p_env = _get_env_var(for_machine, evar)
                 if p_env is not None:
                     if split:
                         self.properties[for_machine].properties.setdefault(name, p_env.split(os.pathsep))
@@ -544,7 +529,7 @@ class Environment:
 
     def get_shared_lib_dir(self) -> str:
         "Install dir for the shared library"
-        m = self.machines.host
+        m = self.machines[self.machine_map.host]
         # Windows has no RPATH or similar, so DLLs must be next to EXEs.
         if m.is_windows() or m.is_cygwin():
             return self.get_bindir()
@@ -636,7 +621,8 @@ class Environment:
 
     def get_env_for_paths(self, library_paths: T.Set[str], extra_paths: T.Set[str]) -> mesonlib.EnvironmentVariables:
         env = mesonlib.EnvironmentVariables()
-        need_wine = not self.machines.build.is_windows() and self.machines.host.is_windows()
+        host_machine = self.machines[self.machine_map.host]
+        need_wine = not self.machines[self.machine_map.build].is_windows() and host_machine.is_windows()
         if need_wine:
             # Executable paths should be in both PATH and WINEPATH.
             # - Having them in PATH makes bash completion find it,
@@ -646,9 +632,9 @@ class Environment:
         if library_paths:
             if need_wine:
                 env.prepend('WINEPATH', list(library_paths), separator=';')
-            elif self.machines.host.is_windows() or self.machines.host.is_cygwin():
+            elif host_machine.is_windows() or host_machine.is_cygwin():
                 extra_paths.update(library_paths)
-            elif self.machines.host.is_darwin():
+            elif host_machine.is_darwin():
                 env.prepend('DYLD_LIBRARY_PATH', list(library_paths))
             else:
                 env.prepend('LD_LIBRARY_PATH', list(library_paths))
@@ -704,9 +690,20 @@ class Environment:
         """
         compilers = compilers or self.coredata.compilers[self.machine_map.build]
 
-        machines = self.machines.miss_defaulting()
-        machines.build = detect_machine_info(compilers)
-        self.machines = machines.default_missing()
+        old = self.machines[self.machine_map.build]
+        new = detect_machine_info(compilers)
+        self.machines[self.machine_map.build] = new
+
+        # If the host machine is the same as the build machine, keep it that
+        # way; and likewise for the target machine and the host machine.
+        for machine in (self.machine_map.host, self.machine_map.target):
+            if self.machines[machine] != old:
+                break
+            self.machines[machine] = new
+
+    def matches_build_machine(self, for_machine: MachineChoice) -> bool:
+        """Whether for_machine is the build machine, or identical to it."""
+        return self.machines[for_machine] == self.machines[self.machine_map.build]
 
     def can_run_binaries(self, for_machine: MachineChoice) -> bool:
         return not (

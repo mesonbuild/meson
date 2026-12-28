@@ -77,9 +77,6 @@ __all__ = [
     'dump_conf_header',
     'OrderedSet',
     'PerMachine',
-    'PerMachineDefaultable',
-    'PerThreeMachine',
-    'PerThreeMachineDefaultable',
     'ProgressBar',
     'Range',
     'RealPathAction',
@@ -587,20 +584,6 @@ class PerMachine(T.Generic[_T]):
     def __setitem__(self, machine: MachineChoice, val: _T) -> None:
         setattr(self, machine.get_lower_case_name(), val)
 
-    def miss_defaulting(self) -> PerMachineDefaultable[T.Optional[_T]]:
-        """Unset definition duplicated from their previous to None
-
-        This is the inverse of ''default_missing''. By removing defaulted
-        machines, we can elaborate the original and then redefault them and thus
-        avoid repeating the elaboration explicitly.
-        """
-        unfreeze: PerMachineDefaultable[T.Optional[_T]] = PerMachineDefaultable()
-        unfreeze.build = self.build
-        unfreeze.host = self.host
-        if unfreeze.host == unfreeze.build:
-            unfreeze.host = None
-        return unfreeze
-
     def assign(self, build: _T, host: _T) -> None:
         self.build = build
         self.host = host
@@ -613,109 +596,6 @@ class PerMachine(T.Generic[_T]):
             host = copy.copy(self.host)
         return PerMachine(build, host)
 
-
-@dataclasses.dataclass(eq=False, order=False)
-class PerThreeMachine(PerMachine[_T]):
-    """Like `PerMachine` but includes `target` too.
-
-    It turns out just one thing do we need track the target machine. There's no
-    need to computer the `target` field so we don't bother overriding the
-    `__getitem__`/`__setitem__` methods.
-    """
-
-    target: _T
-
-    def __getitem__(self, machine: MachineChoice | ThreeMachineChoice) -> _T:
-        return [self.build, self.host, self.target][machine.value]
-
-    def __setitem__(self, machine: MachineChoice | ThreeMachineChoice, val: _T) -> None:
-        setattr(self, machine.get_lower_case_name(), val)
-
-    def miss_defaulting(self) -> "PerThreeMachineDefaultable[_T]":
-        """Unset definition duplicated from their previous to None
-
-        This is the inverse of ''default_missing''. By removing defaulted
-        machines, we can elaborate the original and then redefault them and thus
-        avoid repeating the elaboration explicitly.
-        """
-        unfreeze: PerThreeMachineDefaultable[_T] = PerThreeMachineDefaultable()
-        unfreeze.build = self.build
-        unfreeze.host = self.host
-        unfreeze.target = self.target
-        if unfreeze.target == unfreeze.host:
-            unfreeze.target = None
-        if unfreeze.host == unfreeze.build:
-            unfreeze.host = None
-        return unfreeze
-
-    def matches_build_machine(self, machine: MachineChoice) -> bool:
-        return self.build == self[machine]
-
-    def __copy__(self) -> PerMachine[_T]:
-        build = copy.copy(self.build)
-        if self.host is self.build:
-            host = build
-        else:
-            host = copy.copy(self.host)
-
-        if self.target is self.host:
-            target = host
-        else:
-            target = copy.copy(self.target)
-
-        return PerThreeMachine(build, host, target)
-
-
-@dataclasses.dataclass(eq=False, order=False)
-class PerMachineDefaultable(PerMachine[T.Optional[_T]]):
-    """Extends `PerMachine` with the ability to default from `None`s.
-    """
-
-    build: T.Optional[_T] = None
-    host: T.Optional[_T] = None
-
-    def default_missing(self) -> PerMachine[_T]:
-        """Default host to build
-
-        This allows just specifying nothing in the native case, and just host in the
-        cross non-compiler case.
-        """
-        build = unwrap(self.build, 'Cannot fill in missing when all fields are empty')
-        return PerMachine(build, self.host if self.host is not None else build)
-
-    @classmethod
-    def default(cls, is_cross: bool, build: _T, host: _T) -> PerMachine[_T]:
-        """Easy way to get a defaulted value
-
-        This allows simplifying the case where you can control whether host and
-        build are separate or not with a boolean. If the is_cross value is set
-        to true then the optional host value will be used, otherwise the host
-        will be set to the build value.
-        """
-        m = cls(build)
-        if is_cross:
-            m.host = host
-        return m.default_missing()
-
-
-@dataclasses.dataclass(eq=False, order=False)
-class PerThreeMachineDefaultable(PerMachineDefaultable[T.Optional[_T]], PerThreeMachine[T.Optional[_T]]):
-    """Extends `PerThreeMachine` with the ability to default from `None`s.
-    """
-
-    target: T.Optional[_T] = None
-
-    def default_missing(self) -> PerThreeMachine[_T]:
-        """Default host to build and target to host.
-
-        This allows just specifying nothing in the native case, just host in the
-        cross non-compiler case, and just target in the native-built
-        cross-compiler case.
-        """
-        build = unwrap(self.build, 'Cannot fill in missing when all fields are empty')
-        host = self.host if self.host is not None else build
-        target = self.target if self.target is not None else host
-        return PerThreeMachine(build, host, target)
 
 @dataclasses.dataclass(eq=False)
 class InstallScriptFailure:

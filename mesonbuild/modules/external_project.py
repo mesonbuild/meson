@@ -143,10 +143,11 @@ class ExternalProject(NewExtensionModule):
         configure_cmd += self._format_options(self.configure_options, d)
 
         if self.env.is_cross_build():
-            host = '{}-{}-{}'.format(state.environment.machines.host.cpu,
-                                     'pc' if state.environment.machines.host.cpu_family in {"x86", "x86_64"}
+            host_machine = self.env.machines[MachineChoice.HOST]
+            host = '{}-{}-{}'.format(host_machine.cpu,
+                                     'pc' if host_machine.cpu_family in {"x86", "x86_64"}
                                      else 'unknown',
-                                     state.environment.machines.host.system)
+                                     host_machine.system)
             d = [('HOST', None, host)]
             configure_cmd += self._format_options(self.cross_configure_options, d)
 

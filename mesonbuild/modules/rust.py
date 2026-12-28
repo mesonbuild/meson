@@ -926,7 +926,7 @@ class RustModule(ExtensionModule):
 
         # Copy to avoid subsequent calls mutating the original
         # TODO: if we want this to be per-machine we'll need a native kwarg
-        clang_args = state.environment.properties.host.get_bindgen_clang_args().copy()
+        clang_args = state.environment.properties[state.machine_map.host].get_bindgen_clang_args().copy()
 
         # Look for --target in the rust command itself if there isn't one passed in clang_args
         target_arg = parse_target(clang_args)

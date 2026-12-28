@@ -411,7 +411,7 @@ def list_benchmarks(coredata: cdata.CoreData, builddata: build.Build, backend: b
 def list_machines(coredata: cdata.CoreData, builddata: build.Build, backend: backends.Backend) -> T.Dict[str, T.Dict[str, T.Union[str, bool]]]:
     machines: T.Dict[str, T.Dict[str, T.Union[str, bool]]] = {}
     for m in ('host', 'build', 'target'):
-        machine = getattr(builddata.environment.machines, m)
+        machine = builddata.environment.machines[getattr(builddata.environment.machine_map, m)]
         machines[m] = dataclasses.asdict(machine)
         machines[m]['is_64_bit'] = machine.is_64_bit
         machines[m]['exe_suffix'] = machine.get_exe_suffix()

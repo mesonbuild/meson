@@ -147,7 +147,7 @@ def get_fake_env(sdir: str = '', bdir: T.Optional[str] = None, prefix: str = '',
     if opts is None:
         opts = get_fake_options(prefix)
     env = Environment(sdir, bdir, opts)
-    env.machines.host.cpu_family = 'x86_64' # Used on macOS inside find_library
+    env.machines[mesonlib.MachineChoice.HOST].cpu_family = 'x86_64' # Used on macOS inside find_library
     # Invalidate cache when using a different Environment object.
     clear_meson_configure_class_caches()
     return env
@@ -161,7 +161,7 @@ def get_convincing_fake_env_and_cc(bdir, prefix):
     env = get_fake_env('', bdir, prefix)
     cc = detect_c_compiler(env, mesonlib.MachineChoice.HOST)
     # Detect machine info
-    env.machines.host = detect_machine_info({'c':cc})
+    env.machines[mesonlib.MachineChoice.HOST] = detect_machine_info({'c':cc})
     return (env, cc)
 
 Backend = Enum('Backend', 'ninja vs xcode')

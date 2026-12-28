@@ -252,12 +252,12 @@ class MesonApp:
         # even to write `T.Callable[[*mlog.TV_Loggable], None]`
         logger_fun = T.cast('T.Callable[[mlog.TV_Loggable, mlog.TV_Loggable], None]',
                             (mlog.log if env.is_cross_build() else mlog.debug))
-        logger_fun('Build machine cpu family:', mlog.bold(env.machines.build.cpu_family))
-        logger_fun('Build machine cpu:', mlog.bold(env.machines.build.cpu))
-        mlog.log('Host machine cpu family:', mlog.bold(env.machines.host.cpu_family))
-        mlog.log('Host machine cpu:', mlog.bold(env.machines.host.cpu))
-        logger_fun('Target machine cpu family:', mlog.bold(env.machines.target.cpu_family))
-        logger_fun('Target machine cpu:', mlog.bold(env.machines.target.cpu))
+        logger_fun('Build machine cpu family:', mlog.bold(env.machines[env.machine_map.build].cpu_family))
+        logger_fun('Build machine cpu:', mlog.bold(env.machines[env.machine_map.build].cpu))
+        mlog.log('Host machine cpu family:', mlog.bold(env.machines[env.machine_map.host].cpu_family))
+        mlog.log('Host machine cpu:', mlog.bold(env.machines[env.machine_map.host].cpu))
+        logger_fun('Target machine cpu family:', mlog.bold(env.machines[env.machine_map.target].cpu_family))
+        logger_fun('Target machine cpu:', mlog.bold(env.machines[env.machine_map.target].cpu))
         try:
             if self.options.profile:
                 fname = os.path.join(self.build_dir, 'meson-logs', 'profile-interpreter.log')

@@ -40,6 +40,7 @@ from mesonbuild.compilers.d import DmdDCompiler, LLVMDCompiler
 from mesonbuild.compilers.cuda import CudaCompiler
 from mesonbuild.compilers.detect import detect_c_compiler
 from mesonbuild.compilers.mixins.visualstudio import MSVCCompiler, ClangClCompiler
+from mesonbuild.environment import MachineMap
 from mesonbuild.linkers import linkers
 from mesonbuild.interpreterbase import (
     ObjectHolder, DefaultObject, InvalidArguments, TypedArgs, ContainerTypeInfo,
@@ -48,7 +49,7 @@ from mesonbuild.interpreterbase import (
 from mesonbuild.mesonlib import (
     EnvironmentVariables, FileMode, LibType, MachineChoice, SimpleABC, Version, is_windows, is_osx,
     is_cygwin, is_openbsd, search_version, MesonException, EnvironmentException, python_command,
-    version_check_to_range,
+    version_check_to_range, ThreeMachineChoice,
 )
 from mesonbuild.options import OptionKey, UserBooleanOption
 from mesonbuild.interpreter.type_checking import (
@@ -152,6 +153,8 @@ class InternalTests(unittest.TestCase):
         }
 
         env = get_fake_env()
+        # Allow setting the build and host machines separately
+        env.machine_map = MachineMap(MachineChoice.BUILD, MachineChoice.HOST, ThreeMachineChoice.HOST)
 
         # Cross-compiling to Windows from a non-Windows build machine: Wine
         # is used to run host binaries. 'extra_paths' (PATH-only entries,
@@ -163,8 +166,8 @@ class InternalTests(unittest.TestCase):
         # Windows DLL search directories into 'extra_paths' and still have
         # them reach WINEPATH.
         with self.subTest('cross-compiling to windows via wine'):
-            env.machines.build = machines['linux']
-            env.machines.host = machines['windows']
+            env.machines[MachineChoice.BUILD] = machines['linux']
+            env.machines[MachineChoice.HOST] = machines['windows']
             envvars = env.get_env_for_paths({'/lib/dir'}, {'/dll/dir'}).get_env({})
             self.assertIn('WINEPATH', envvars)
             self.assertIn('/lib/dir', envvars['WINEPATH'])
@@ -179,8 +182,8 @@ class InternalTests(unittest.TestCase):
         # merged into extra_paths so everything ends up in PATH, since
         # Windows has no rpath equivalent.
         with self.subTest('native windows'):
-            env.machines.build = machines['windows']
-            env.machines.host = machines['windows']
+            env.machines[MachineChoice.BUILD] = machines['windows']
+            env.machines[MachineChoice.HOST] = machines['windows']
             envvars = env.get_env_for_paths({'/lib/dir'}, {'/dll/dir'}).get_env({})
             self.assertNotIn('WINEPATH', envvars)
             self.assertIn('PATH', envvars)
@@ -193,8 +196,8 @@ class InternalTests(unittest.TestCase):
         # need_wine (Wine cannot run Cygwin binaries), even when
         # cross-compiling from a non-Windows build machine.
         with self.subTest('cygwin'):
-            env.machines.build = machines['linux']
-            env.machines.host = machines['cygwin']
+            env.machines[MachineChoice.BUILD] = machines['linux']
+            env.machines[MachineChoice.HOST] = machines['cygwin']
             envvars = env.get_env_for_paths({'/lib/dir'}, {'/dll/dir'}).get_env({})
             self.assertNotIn('WINEPATH', envvars)
             self.assertIn('PATH', envvars)
@@ -205,8 +208,8 @@ class InternalTests(unittest.TestCase):
         # separate instead of being merged: library_paths only need
         # DYLD_LIBRARY_PATH as a fallback and are not also added to PATH.
         with self.subTest('darwin'):
-            env.machines.build = machines['darwin']
-            env.machines.host = machines['darwin']
+            env.machines[MachineChoice.BUILD] = machines['darwin']
+            env.machines[MachineChoice.HOST] = machines['darwin']
             envvars = env.get_env_for_paths({'/lib/dir'}, {'/dll/dir'}).get_env({})
             self.assertNotIn('WINEPATH', envvars)
             self.assertIn('DYLD_LIBRARY_PATH', envvars)
@@ -219,8 +222,8 @@ class InternalTests(unittest.TestCase):
         # On Linux (and other Unix-likes), same shape as Darwin but using
         # LD_LIBRARY_PATH instead.
         with self.subTest('linux'):
-            env.machines.build = machines['linux']
-            env.machines.host = machines['linux']
+            env.machines[MachineChoice.BUILD] = machines['linux']
+            env.machines[MachineChoice.HOST] = machines['linux']
             envvars = env.get_env_for_paths({'/lib/dir'}, {'/dll/dir'}).get_env({})
             self.assertNotIn('WINEPATH', envvars)
             self.assertIn('LD_LIBRARY_PATH', envvars)
@@ -787,7 +790,7 @@ InstalledDir: /usr/bin'''), '14.0.0-1ubuntu1.1')
         for cls in (GnuCCompiler, QccCCompiler):
             with self.subTest(compiler=cls.__name__):
                 env = get_fake_env()
-                env.machines.host = qnx
+                env.machines[MachineChoice.HOST] = qnx
                 linker = linkers.GnuBFDDynamicLinker([], env, MachineChoice.HOST, ManyInOneLinkerOptionStyle('-Wl,', ','), [])
                 cc = cls([], [], 'fake', MachineChoice.HOST, env, linker=linker)
 
@@ -801,7 +804,7 @@ InstalledDir: /usr/bin'''), '14.0.0-1ubuntu1.1')
         for cls in (GnuCCompiler, QccCCompiler):
             with self.subTest(compiler=cls.__name__):
                 env = get_fake_env()
-                env.machines.host = linux
+                env.machines[MachineChoice.HOST] = linux
                 linker = linkers.GnuBFDDynamicLinker([], env, MachineChoice.HOST, ManyInOneLinkerOptionStyle('-Wl,', ','), [])
                 cc = cls([], [], 'fake', MachineChoice.HOST, env, linker=linker)
 
@@ -1312,13 +1315,13 @@ InstalledDir: /usr/bin'''), '14.0.0-1ubuntu1.1')
             self._test_all_naming(cc, patterns, 'openbsd')
         else:
             self._test_all_naming(cc, patterns, 'linux')
-            env.machines.host.system = 'openbsd'
+            env.machines[MachineChoice.HOST].system = 'openbsd'
             self._test_all_naming(cc, patterns, 'openbsd')
-            env.machines.host.system = 'darwin'
+            env.machines[MachineChoice.HOST].system = 'darwin'
             self._test_all_naming(cc, patterns, 'darwin')
-            env.machines.host.system = 'cygwin'
+            env.machines[MachineChoice.HOST].system = 'cygwin'
             self._test_all_naming(cc, patterns, 'cygwin')
-            env.machines.host.system = 'windows'
+            env.machines[MachineChoice.HOST].system = 'windows'
             self._test_all_naming(cc, patterns, 'windows-mingw')
 
         self._test_find_library_undefined(cc)

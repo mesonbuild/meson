@@ -329,7 +329,7 @@ class XCodeBackend(backends.Backend):
         return result
 
     def set_arch(self) -> None:
-        self.arch = self.build.environment.machines.host.cpu
+        self.arch = self.environment.machines[self.environment.machine_map.host].cpu
         if self.arch == 'aarch64':
             self.arch = 'arm64'
 

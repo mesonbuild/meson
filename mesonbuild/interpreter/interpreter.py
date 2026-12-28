@@ -1603,7 +1603,7 @@ class Interpreter(InterpreterBase, HoldableObject):
         return self.add_languages_for(args, required, self.build.machine_map[for_machine])
 
     def should_skip_sanity_check(self, for_machine: MachineChoice) -> bool:
-        should = self.environment.properties.host.get('skip_sanity_check', False)
+        should = self.environment.properties[self.environment.machine_map.host].get('skip_sanity_check', False)
         if not isinstance(should, bool):
             raise InterpreterException('Option skip_sanity_check must be a boolean.')
         if for_machine != MachineChoice.HOST and not should:

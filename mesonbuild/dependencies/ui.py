@@ -190,8 +190,8 @@ class VulkanDependencySystem(SystemDependency):
                 lib_name = 'vulkan-1'
                 lib_dir = ''
                 inc_dir = 'Include'
-                build_cpu = self.env.machines.build.cpu_family
-                host_cpu = self.env.machines.host.cpu_family
+                build_cpu = self.env.machines[self.env.machine_map.build].cpu_family
+                host_cpu = self.env.machines[self.env.machine_map.host].cpu_family
                 if build_cpu == 'x86_64':
                     if host_cpu == build_cpu:
                         lib_dir = 'Lib'
