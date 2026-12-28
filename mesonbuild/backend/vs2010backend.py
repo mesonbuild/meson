@@ -158,6 +158,24 @@ class Vs2010Backend(backends.Backend):
     def detect_toolset(self) -> None:
         pass
 
+    def get_platform(self, for_machine: MachineChoice) -> str:
+        machine = self.environment.machines[for_machine]
+        if machine.cpu_family in {'64', 'x86_64'}:
+            # amd64 or x86_64
+            if detect_microsoft_gdk(machine.system):
+                return machine.system
+            return 'x64'
+        elif machine.cpu_family == 'x86':
+            return 'Win32'
+        elif machine.cpu_family in {'aarch64', 'arm64'}:
+            if machine.cpu == 'arm64ec':
+                return 'arm64ec'
+            return 'arm64'
+        elif 'arm' in machine.cpu_family.lower():
+            return 'ARM'
+        else:
+            raise MesonException('Unsupported Visual Studio platform: ' + machine.cpu_family)
+
     def get_target_private_dir(self, target: build.BuildTargetProto) -> str:
         return os.path.join(self.get_target_dir(target), target.get_id())
 
@@ -258,45 +276,8 @@ class Vs2010Backend(backends.Backend):
         if capture:
             raise MesonBugException('We do not expect any vs backend to generate with \'capture = True\'')
         self.detect_toolset()
-        host_machine = self.environment.machines.host.cpu_family
-        if host_machine in {'64', 'x86_64'}:
-            # amd64 or x86_64
-            target_system = self.environment.machines.host.system
-            if detect_microsoft_gdk(target_system):
-                self.platform = target_system
-            else:
-                self.platform = 'x64'
-        elif host_machine == 'x86':
-            # x86
-            self.platform = 'Win32'
-        elif host_machine in {'aarch64', 'arm64'}:
-            target_cpu = self.environment.machines.host.cpu
-            if target_cpu == 'arm64ec':
-                self.platform = 'arm64ec'
-            else:
-                self.platform = 'arm64'
-        elif 'arm' in host_machine.lower():
-            self.platform = 'ARM'
-        else:
-            raise MesonException('Unsupported Visual Studio platform: ' + host_machine)
-
-        build_machine = self.environment.machines.build.cpu_family
-        if build_machine in {'64', 'x86_64'}:
-            # amd64 or x86_64
-            self.build_platform = 'x64'
-        elif build_machine == 'x86':
-            # x86
-            self.build_platform = 'Win32'
-        elif build_machine in {'aarch64', 'arm64'}:
-            target_cpu = self.environment.machines.build.cpu
-            if target_cpu == 'arm64ec':
-                self.build_platform = 'arm64ec'
-            else:
-                self.build_platform = 'arm64'
-        elif 'arm' in build_machine.lower():
-            self.build_platform = 'ARM'
-        else:
-            raise MesonException('Unsupported Visual Studio platform: ' + build_machine)
+        self.platform = self.get_platform(MachineChoice.HOST)
+        self.build_platform = self.get_platform(MachineChoice.BUILD)
 
         buildtype = self.environment.coredata.optstore.get_value_for(OptionKey('buildtype'))
         assert isinstance(buildtype, str), 'for mypy'
