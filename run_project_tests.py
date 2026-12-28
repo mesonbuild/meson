@@ -572,12 +572,11 @@ def clear_internal_caches() -> None:
     import mesonbuild.interpreterbase
     from mesonbuild.dependencies.cmake import CMakeDependency
     from mesonbuild.dependencies.pkgconfig import PkgConfigInterface
-    from mesonbuild.mesonlib import PerMachine
     mesonbuild.interpreterbase.FeatureNew.feature_registry = {}
-    CMakeDependency.class_cmakeinfo = PerMachine(None, None)
-    PkgConfigInterface.class_impl = PerMachine({}, {})
-    PkgConfigInterface.class_cli_impl = PerMachine({}, {})
-    PkgConfigInterface.pkg_bin_per_machine = PerMachine(None, None)
+    CMakeDependency.class_cmakeinfo.clear()
+    PkgConfigInterface.class_impl.clear()
+    PkgConfigInterface.class_cli_impl.clear()
+    PkgConfigInterface.pkg_bin_per_machine.clear()
 
 
 def run_test_inprocess(testdir: str) -> T.Tuple[int, str, str, str]:
