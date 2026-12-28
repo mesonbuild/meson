@@ -436,14 +436,15 @@ class CLikeCompiler(Compiler):
                 return guess
 
         # Try to expand the expression and evaluate it on the build machines compiler
-        if self.language in self.environment.coredata.compilers.build:
+        build_compilers = self.environment.coredata.compilers[self.environment.machine_map.build]
+        if self.language in build_compilers:
             try:
                 expanded, _ = self.get_define(expression, prefix, extra_args, dependencies, False)
                 evaluate_expanded = f'''
                 #include <stdio.h>
                 #include <stdint.h>
                 int main(void) {{ int expression = {expanded}; printf("%d", expression); return 0; }}'''
-                run = self.environment.coredata.compilers.build[self.language].run(evaluate_expanded)
+                run = build_compilers[self.language].run(evaluate_expanded)
                 if run and run.compiled and run.returncode == 0:
                     if self._compile_int(f'{expression} == {run.stdout}', prefix, extra_args, dependencies):
                         return int(run.stdout)

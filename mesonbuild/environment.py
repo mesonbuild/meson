@@ -702,7 +702,7 @@ class Environment:
 
         :compilers: An optional dictionary of compilers to use instead of the coredata dict.
         """
-        compilers = compilers or self.coredata.compilers.build
+        compilers = compilers or self.coredata.compilers[self.machine_map.build]
 
         machines = self.machines.miss_defaulting()
         machines.build = detect_machine_info(compilers)

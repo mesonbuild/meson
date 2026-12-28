@@ -317,11 +317,12 @@ def list_buildsystem_files(coredata: cdata.CoreData, builddata: build.Build, bac
     filelist = [mesonlib.as_posix(src_dir, x) for x in builddata.def_files]
     return filelist
 
-def list_compilers(coredata: cdata.CoreData, builddata: build.Build, backend: backends.Backend) -> T.Dict[str, T.Dict[str, T.Dict[str, str]]]:
-    compilers: T.Dict[str, T.Dict[str, T.Dict[str, str]]] = {}
-    for machine in ('host', 'build'):
+def list_compilers(coredata: cdata.CoreData, builddata: build.Build, backend: backends.Backend) -> T.Dict[str, T.Dict[str, T.Dict[str, T.Union[str, T.Sequence[str]]]]]:
+    compilers: T.Dict[str, T.Dict[str, T.Dict[str, T.Union[str, T.Sequence[str]]]]] = {}
+    machine_map = builddata.environment.machine_map
+    for machine, for_machine in (('host', machine_map.host), ('build', machine_map.build)):
         compilers[machine] = {}
-        for language, compiler in getattr(coredata.compilers, machine).items():
+        for language, compiler in coredata.compilers[for_machine].items():
             compilers[machine][language] = {
                 'id': compiler.get_id(),
                 'exelist': compiler.get_exelist(),
