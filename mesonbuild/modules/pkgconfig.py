@@ -780,7 +780,7 @@ class PkgConfigModule(NewExtensionModule):
 
         dversions = kwargs['d_module_versions']
         if dversions:
-            compiler = state.environment.coredata.compilers.host.get('d')
+            compiler = state.environment.coredata.compilers[state.machine_map.host].get('d')
             if compiler:
                 deps.add_cflags(compiler.get_feature_args(
                     {'versions': dversions, 'import_dirs': [], 'debug': [], 'unittest': False}, None))

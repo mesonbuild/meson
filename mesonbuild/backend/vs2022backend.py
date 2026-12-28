@@ -26,7 +26,7 @@ class Vs2022Backend(Vs2010Backend):
 
     def detect_toolset(self) -> None:
         if self.environment is not None:
-            comps = self.environment.coredata.compilers.host
+            comps = self.environment.coredata.compilers[self.environment.machine_map.host]
             if comps and all(c.id == 'clang-cl' for c in comps.values()):
                 self.platform_toolset = 'ClangCL'
             elif comps and all(c.id == 'intel-cl' for c in comps.values()):

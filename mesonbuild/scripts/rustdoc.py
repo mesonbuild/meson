@@ -9,7 +9,7 @@ import typing as T
 
 from .run_tool import run_tool_on_targets, run_with_buffered_output
 from .. import build, mlog
-from ..mesonlib import MachineChoice, PerMachine
+from ..mesonlib import PerMachine
 from ..wrap import WrapMode, wrap
 
 if T.TYPE_CHECKING:
@@ -27,8 +27,7 @@ class Rustdoc:
         self.warned: T.DefaultDict[str, bool] = defaultdict(lambda: False)
         self.tempdir = tempdir
         self.subprojects = subprojects
-        for machine in MachineChoice:
-            compilers = build.environment.coredata.compilers[machine]
+        for machine, compilers in build.environment.coredata.compilers.items():
             if 'rust' in compilers:
                 compiler = T.cast('RustCompiler', compilers['rust'])
                 self.tools[machine] = compiler.get_rust_tool('rustdoc')

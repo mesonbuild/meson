@@ -2206,10 +2206,7 @@ class Backend:
         return commands
 
     def have_language(self, langname: str) -> bool:
-        for for_machine in MachineChoice:
-            if langname in self.environment.coredata.compilers[for_machine]:
-                return True
-        return False
+        return any(langname in comps for comps in self.environment.coredata.compilers.values())
 
     def compiler_to_generator(self, target: build.BuildTarget,
                               compiler: 'Compiler',

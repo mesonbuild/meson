@@ -69,7 +69,7 @@ class InternalTests(unittest.TestCase):
     def test_cached_compiler_environment(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             old_env = get_fake_env(bdir=tmpdir)
-            for machine in MachineChoice:
+            for machine in old_env.coredata.compilers:
                 linker = linkers.GnuBFDDynamicLinker(['ld'], old_env, machine, None, [])
                 cpp = GnuCPPCompiler([], ['c++'], '12.0', machine, old_env, linker=linker)
                 cpp.get_preprocessor()
@@ -80,7 +80,7 @@ class InternalTests(unittest.TestCase):
 
             env = get_fake_env(bdir=tmpdir)
             self.assertFalse(env.first_invocation)
-            for machine in MachineChoice:
+            for machine in old_env.coredata.compilers:
                 cuda = env.coredata.compilers[machine]['cuda']
                 self.assertIsNot(cuda, old_env.coredata.compilers[machine]['cuda'])
                 cpp = cuda.host_compiler
@@ -1432,7 +1432,7 @@ InstalledDir: /usr/bin'''), '14.0.0-1ubuntu1.1')
         with tempfile.TemporaryDirectory() as tmpdir:
             env = get_fake_env()
             compiler = detect_c_compiler(env, MachineChoice.HOST)
-            env.coredata.compilers.host = {'c': compiler}
+            env.coredata.compilers[MachineChoice.HOST] = {'c': compiler}
             p1 = Path(tmpdir) / '1'
             p2 = Path(tmpdir) / '2'
             p1.mkdir()

@@ -581,7 +581,7 @@ class NinjaBackend(backends.Backend):
         '''VS writes its dependency in a locale dependent format.
         Detect the search prefix to use.'''
         # TODO don't hard-code host
-        for compiler in self.environment.coredata.compilers.host.values():
+        for compiler in self.environment.coredata.compilers[self.environment.machine_map.host].values():
             # Have to detect the dependency format
 
             # IFort / masm on windows is MSVC like, but doesn't have /showincludes
@@ -662,8 +662,8 @@ class NinjaBackend(backends.Backend):
             # so no harm in catching and reporting something unexpected.
             raise MesonBugException('We do not expect the ninja backend to be given a valid \'vslite_ctx\'')
         if self.environment:
-            for for_machine in MachineChoice:
-                if 'cuda' in self.environment.coredata.compilers[for_machine]:
+            for for_machine, comps in self.environment.coredata.compilers.items():
+                if 'cuda' in comps:
                     mlog.debug('cuda enabled globally, disabling thin archives for {}, since nvcc/nvlink cannot handle thin archives natively'.format(for_machine))
                     self.allow_thin_archives[for_machine] = False
 
@@ -768,7 +768,7 @@ class NinjaBackend(backends.Backend):
             return
         with open(os.path.join(self.environment.get_build_dir(), 'rust-project.json'),
                   'w', encoding='utf-8') as f:
-            compiler = T.cast('RustCompiler', self.environment.coredata.compilers.host['rust'])
+            compiler = T.cast('RustCompiler', self.environment.coredata.compilers[self.environment.machine_map.host]['rust'])
             sysroot = compiler.get_sysroot()
             json.dump(
                 {
@@ -783,7 +783,7 @@ class NinjaBackend(backends.Backend):
         rules = []
         # TODO: Rather than an explicit list here, rules could be marked in the
         # rule store as being wanted in compdb
-        for for_machine in MachineChoice:
+        for for_machine in self.environment.coredata.compilers:
             for compiler in self.environment.coredata.compilers[for_machine].values():
                 rules += [f"{rule}{ext}" for rule in [self.compiler_to_rule_name(compiler)]
                           for ext in ['', '_RSP']]
@@ -2487,7 +2487,7 @@ class NinjaBackend(backends.Backend):
     def generate_static_link_rules(self) -> None:
         num_pools = self.environment.coredata.optstore.get_value_for('backend_max_links')
         assert isinstance(num_pools, int)
-        if 'java' in self.environment.coredata.compilers.host:
+        if 'java' in self.environment.coredata.compilers[self.environment.machine_map.host]:
             self.generate_java_link()
         for for_machine in MachineChoice:
             static_linker = self.build.static_linker[for_machine]
@@ -2536,7 +2536,7 @@ class NinjaBackend(backends.Backend):
     def generate_dynamic_link_rules(self) -> None:
         num_pools = self.environment.coredata.optstore.get_value_for('backend_max_links')
         assert isinstance(num_pools, int)
-        for for_machine in MachineChoice:
+        for for_machine in self.environment.coredata.compilers:
             complist = self.environment.coredata.compilers[for_machine]
             for langname, compiler in complist.items():
                 if langname in {'java', 'vala', 'rust', 'cs', 'cython'}:
@@ -2819,7 +2819,7 @@ https://gcc.gnu.org/bugzilla/show_bug.cgi?id=47485'''))
         self.add_rule(rule)
 
     def generate_compile_rules(self) -> None:
-        for for_machine in MachineChoice:
+        for for_machine in self.environment.coredata.compilers:
             clist = self.environment.coredata.compilers[for_machine]
             for langname, compiler in clist.items():
                 if compiler.get_id() == 'clang':
@@ -2923,7 +2923,7 @@ https://gcc.gnu.org/bugzilla/show_bug.cgi?id=47485'''))
             return
         compiler = None
         # TODO other compilers
-        for lang, c in self.environment.coredata.compilers.host.items():
+        for lang, c in self.environment.coredata.compilers[self.environment.machine_map.host].items():
             if lang == 'fortran':
                 compiler = c
                 break
@@ -3968,7 +3968,7 @@ https://gcc.gnu.org/bugzilla/show_bug.cgi?id=47485'''))
         # Compiler args must be included in TI C28x linker commands.
         compile_args: T.List[str] = []
         if linker.get_id() in {'c2000', 'c6000', 'ti'}:
-            for for_machine in MachineChoice:
+            for for_machine in self.environment.coredata.compilers:
                 clist = self.environment.coredata.compilers[for_machine]
                 for langname, compiler in clist.items():
                     if langname in {'c', 'cpp'} and compiler.get_id() in {'c2000', 'c6000', 'ti'}:

@@ -3385,7 +3385,7 @@ class Interpreter(InterpreterBase, HoldableObject):
 
     def print_extra_warnings(self) -> None:
         # TODO cross compilation
-        for c in self.coredata.compilers.host.values():
+        for c in self.coredata.compilers[self.build.machine_map.host].values():
             if c.get_id() == 'clang':
                 self.check_clang_asan_lundef()
                 break

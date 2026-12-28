@@ -289,7 +289,7 @@ class GnomeModule(ExtensionModule):
     def _get_native_glib_version(self, state: 'ModuleState') -> str:
         if self.native_glib_version is None:
             glib_dep = PkgConfigDependency('glib-2.0', state.environment,
-                                           {'native': MachineChoice.BUILD, 'required': False})
+                                           {'native': state.machine_map.build, 'required': False})
             if glib_dep.found():
                 self.native_glib_version = glib_dep.get_version()
             else:
@@ -499,10 +499,10 @@ class GnomeModule(ExtensionModule):
             output = f'{target_name}.gresource'
             name = f'{target_name}_gresource'
         else:
-            if 'c' in state.environment.coredata.compilers.host:
+            if 'c' in state.environment.coredata.compilers[state.machine_map.host]:
                 output = f'{target_name}.c'
                 name = f'{target_name}_c'
-            elif 'cpp' in state.environment.coredata.compilers.host:
+            elif 'cpp' in state.environment.coredata.compilers[state.machine_map.host]:
                 output = f'{target_name}.cpp'
                 name = f'{target_name}_cpp'
             else:
@@ -1033,7 +1033,7 @@ class GnomeModule(ExtensionModule):
         # SYSROOT, etc.
         run_env = PkgConfigInterface.get_env(state.environment, MachineChoice.HOST, uninstalled=True)
         # g-ir-scanner uses Python's distutils to find the compiler, which uses 'CC'
-        cc_exelist = state.environment.coredata.compilers.host['c'].get_exelist()
+        cc_exelist = state.environment.coredata.compilers[state.machine_map.host]['c'].get_exelist()
         # g-ir-scanner uses distutils/setuptools which splits CC with both Posix
         # and Windows rules to get the first argument, which breaks if there are
         # backslashes, so best avoid them entirely.

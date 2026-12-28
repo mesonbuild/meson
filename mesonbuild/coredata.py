@@ -230,7 +230,11 @@ class CoreData:
         self.target_guids: T.Dict[str, str] = {}
         self.version = version
         self.cross_files = self.__load_config_files(cmd_options, scratch_dir, 'cross')
-        self.compilers: PerMachine[CompilerDict] = PerMachine(OrderedDict(), OrderedDict())
+        # Per-machine dictionaries have one entry per configured machine: there is
+        # no BUILD entry unless cross compiling, so look up the build machine
+        # through a MachineMap.
+        machines = [MachineChoice.BUILD, MachineChoice.HOST] if self.is_cross_build() else [MachineChoice.HOST]
+        self.compilers: T.Dict[MachineChoice, CompilerDict] = {m: OrderedDict() for m in machines}
         self.optstore = options.OptionStore(self.is_cross_build())
 
         # Stores the (name, hash) of the options file, The name will be either

@@ -23,7 +23,7 @@ class Vs2013Backend(Vs2010Backend):
     def detect_toolset(self) -> None:
         if self.environment is not None:
             # TODO: we assume host == build
-            comps = self.environment.coredata.compilers.host
+            comps = self.environment.coredata.compilers[self.environment.machine_map.host]
             if comps and all(c.id == 'intel-cl' for c in comps.values()):
                 c = list(comps.values())[0]
                 if c.version.startswith('19'):

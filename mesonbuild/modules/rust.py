@@ -940,7 +940,7 @@ class RustModule(ExtensionModule):
         # environment.
         comp = mesonlib.first(
             # The cast here shouldn't be necessary
-            [state.environment.coredata.compilers.host.get(T.cast('Language', l))
+            [state.environment.coredata.compilers[state.machine_map.host].get(T.cast('Language', l))
              for l in ('c', 'cpp', 'objc', 'objcpp')],
             lambda x: x is not None,
         )

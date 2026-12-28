@@ -99,10 +99,10 @@ def run(options: Arguments) -> int:
             if v:
                 print('Native File: ' + ' '.join(v))
         elif k == 'compilers':
-            for for_machine in MachineChoice:
+            for for_machine, comps in v.items():
                 print('Cached {} machine compilers:'.format(
                     for_machine.get_lower_case_name()))
-                dump_compilers(v[for_machine])
+                dump_compilers(comps)
         elif k == 'deps':
             def print_dep(dep_key: TV_DepID, dep: dependencies.Dependency) -> None:
                 print('  ' + str(dep_key[0][1]) + ": ")

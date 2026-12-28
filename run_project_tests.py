@@ -162,7 +162,7 @@ class InstalledFile:
             has_pdb = canonical_compiler == 'msvc'
         elif self.language == 'd':
             # dmd's optlink does not generate pdb files
-            has_pdb = env.coredata.compilers.host['d'].linker.id in {'link', 'lld-link'}
+            has_pdb = env.coredata.compilers[env.machine_map.host]['d'].linker.id in {'link', 'lld-link'}
 
         # Abort if the platform does not match
         matches = {

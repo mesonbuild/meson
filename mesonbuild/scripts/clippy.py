@@ -10,7 +10,7 @@ import subprocess
 
 from .run_tool import run_tool_on_targets, run_with_buffered_output
 from .. import build, mlog
-from ..mesonlib import MachineChoice, PerMachine, unwrap
+from ..mesonlib import PerMachine, unwrap
 from ..tooldetect import detect_ninja
 
 if T.TYPE_CHECKING:
@@ -21,8 +21,7 @@ class ClippyDriver:
         self.tools: PerMachine[T.List[str]] = PerMachine([], [])
         self.warned: T.DefaultDict[str, bool] = defaultdict(lambda: False)
         self.tempdir = tempdir
-        for machine in MachineChoice:
-            compilers = build.environment.coredata.compilers[machine]
+        for machine, compilers in build.environment.coredata.compilers.items():
             if 'rust' in compilers:
                 compiler = T.cast('RustCompiler', compilers['rust'])
                 self.tools[machine] = compiler.get_rust_tool('clippy-driver')
