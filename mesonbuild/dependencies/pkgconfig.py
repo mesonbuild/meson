@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from .base import ExternalDependency, DependencyException, sort_libpaths, DependencyTypeName
+from .. import mesonlib
 from ..mesonlib import (as_posix, EnvironmentVariables, OrderedSet, PerMachine, Popen_safe, Popen_safe_logged,
                         MachineChoice, join_args, MesonException, path_has_root)
 from ..options import OptionKey
@@ -270,7 +271,7 @@ class PkgConfigCLI(PkgConfigInterface):
             return None
         except PermissionError:
             msg = f'Found pkg-config {command_as_string!r} but didn\'t have permissions to run it.'
-            if not self.env.machines.build.is_windows():
+            if not mesonlib.is_windows():
                 msg += '\n\nOn Unix-like systems this is often caused by scripts that are not executable.'
             mlog.warning(msg)
             return None
@@ -369,7 +370,7 @@ class PkgConfigDependency(ExternalDependency):
         with / like /home/foo so leave them as-is so that the user gets an
         error/warning from the compiler/linker.
         '''
-        if not self.env.machines.build.is_windows():
+        if not mesonlib.is_windows():
             return args.copy()
         converted = []
         for arg in args:
