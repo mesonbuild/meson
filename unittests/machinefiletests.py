@@ -1254,3 +1254,94 @@ class CrossFileTests(BasePlatformTests):
             })
             self.init(testcase, extra_args=['--cross-file', config])
             check_target(None, build_tuple)
+
+    @skip_if_not_language('rust')
+    @skip_if_env_set('RUSTC')
+    def test_bindgen_rust_target_per_machine(self) -> None:
+        """--rust-target must match the rustc of the project calling bindgen()."""
+        if self.backend is not Backend.ninja:
+            raise SkipTest('Rust is only supported with Ninja')
+        # Also skips on Windows, where the scripts below are not executable
+        base_cross = self._cross_file_generator()
+
+        HOST_VERSION = '1.80.0'
+        BUILD_VERSION = '1.81.0'
+        NO_RUST = "project('norust', meson_version: '>=1.12')"
+        BINDGEN = "import('rust').bindgen(input: 'h.h', output: '{}.rs')"
+        SUBPROJECT = "subproject('sub', native: true)"
+
+        with tempfile.TemporaryDirectory() as d:
+            def write(path: str, content: str, mode: int = 0o644) -> str:
+                p = Path(d, path)
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(content, encoding='utf-8')
+                p.chmod(mode)
+                return str(p)
+
+            def write_rustc(name: str, version: str) -> str:
+                return write(name, textwrap.dedent(f'''\
+                    #!{sys.executable}
+                    import subprocess, sys
+                    ret = subprocess.run([{shutil.which('rustc')!r}] + sys.argv[1:], stdout=subprocess.PIPE)
+                    out = ret.stdout.decode()
+                    if '--version' in sys.argv:
+                        out = 'rustc {version}\\n' + out.partition('\\n')[2]
+                    sys.stdout.write(out)
+                    sys.exit(ret.returncode)
+                    '''), 0o755)
+
+            def write_bindgen(rejected: str) -> str:
+                return write('bindgen', textwrap.dedent(f'''\
+                    #!{sys.executable}
+                    import sys
+                    if {rejected!r} in sys.argv:
+                        sys.exit('error: "{rejected}" is not a valid Rust target')
+                    print('bindgen 0.72.0')
+                    '''), 0o755)
+
+            write('src/h.h', 'int f(void);\n')
+            write('src/subprojects/sub/h.h', 'int f(void);\n')
+            write('src/subprojects/norust/h.h', 'int f(void);\n')
+            write('src/subprojects/sub/meson.build', '\n'.join([
+                "project('sub', 'rust', meson_version: '>=1.12')", BINDGEN.format('sub')]))
+            write('src/subprojects/norust/meson.build', '\n'.join([
+                NO_RUST, BINDGEN.format('norust')]))
+
+            cross = write('cross', base_cross)
+            binaries = write('cross-binaries', textwrap.dedent(f'''\
+                [binaries]
+                rust = '{write_rustc('rustc-host', HOST_VERSION)}'
+                bindgen = '{Path(d, 'bindgen')}'
+                '''))
+            native = write('native', textwrap.dedent(f'''\
+                [binaries]
+                rust = '{write_rustc('rustc-build', BUILD_VERSION)}'
+                bindgen = '{Path(d, 'bindgen')}'
+                '''))
+
+            def check(calls: T.List[str], host: T.Optional[str], build: T.Optional[str],
+                      rejected: str = 'nothing') -> None:
+                write_bindgen(rejected)
+                write('src/meson.build', '\n'.join(
+                    ["project('main', 'c', 'rust', meson_version: '>=1.12')"] + calls))
+                self.new_builddir()
+                self.init(os.path.join(d, 'src'), extra_args=[
+                    '--cross-file', cross, '--cross-file', binaries, '--native-file', native])
+                actual: T.Dict[str, T.Optional[str]] = {}
+                for t in self.introspect('--targets'):
+                    if t['id'].endswith('@cus'):
+                        cmd = t['target_sources'][0]['compiler']
+                        name = Path(t['filename'][0]).stem
+                        actual[name] = cmd[cmd.index('--rust-target') + 1] if '--rust-target' in cmd else None
+                self.assertEqual(actual['main'], host)
+                self.assertEqual(actual['sub'], build)
+
+            main = BINDGEN.format('main')
+            with self.subTest('build machine first'):
+                check([SUBPROJECT, main], HOST_VERSION, BUILD_VERSION)
+            with self.subTest('host machine first'):
+                check([main, SUBPROJECT], HOST_VERSION, BUILD_VERSION)
+            with self.subTest('target rejected for the second machine only'):
+                check([SUBPROJECT, main], None, BUILD_VERSION, rejected=HOST_VERSION)
+            with self.subTest('project without Rust first'):
+                check(["subproject('norust')", main, SUBPROJECT], HOST_VERSION, BUILD_VERSION)
