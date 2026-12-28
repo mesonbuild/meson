@@ -376,7 +376,7 @@ def list_deps(coredata: cdata.CoreData, builddata: build.Build, backend: backend
             'meson_variables': d.meson_variables,
         }
 
-    for d in coredata.deps.host.values():
+    for d in coredata.deps[builddata.environment.machine_map.host].values():
         if d.found():
             result[d.name] = _create_result(d)
 
