@@ -438,7 +438,7 @@ mkl_dep = dependency('mkl',
 ```
 
 In addition to all combinations of LP64/ILP64, threading, and dynamic/static
-libraries, MLK provides a "Single Dynamic Library" (SDL). To select it, use the
+libraries, MKL provides a "Single Dynamic Library" (SDL). To select it, use the
 `'sdl'` module. The SDL defaults to the LP64 interface and Intel OpenMP
 (`'iomp'`) threading, with switching other interface and threading options
 being accessible at runtime. When using the `'sdl'` module, either leave out
