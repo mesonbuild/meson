@@ -120,8 +120,9 @@ class ModuleState:
         # Normal program lookup
         return self.find_program(name, required=required, wanted=wanted)
 
-    def override_dependency(self, depname: str, dep: Dependency, static: T.Optional[bool] = None,
-                            for_machine: MachineChoice = MachineChoice.HOST) -> None:
+    def override_dependency(self, depname: str, dep: Dependency,
+                            for_machine: MachineChoice,
+                            static: T.Optional[bool] = None) -> None:
         kwargs: DependencyObjectKWs = {'native': for_machine}
         if static is not None:
             kwargs['static'] = static
@@ -134,13 +135,12 @@ class ModuleState:
         self.dependency_overrides[for_machine][identifier] = \
             build.DependencyOverride(dep, self._interpreter.current_node)
 
-    def find_overridden_dependency(self, depname: str,
-                                   for_machine: MachineChoice = MachineChoice.HOST) -> T.Optional[Dependency]:
+    def find_overridden_dependency(self, depname: str, for_machine: MachineChoice) -> T.Optional[Dependency]:
         identifier = dependencies.get_dep_identifier(depname, {'native': for_machine})
         override = self.dependency_overrides[for_machine].get(identifier)
         return override.dep if override else None
 
-    def overridden_dependency(self, depname: str, for_machine: MachineChoice = MachineChoice.HOST) -> Dependency:
+    def overridden_dependency(self, depname: str, for_machine: MachineChoice) -> Dependency:
         dependency = self.find_overridden_dependency(depname, for_machine)
         if dependency is None:
             raise mesonlib.MesonException(f'dependency "{depname}" was not overridden for the {for_machine}')
