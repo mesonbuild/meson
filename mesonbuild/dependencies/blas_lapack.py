@@ -786,7 +786,7 @@ def flexiblas_factory(env: Environment,
     candidates: T.List[DependencyGenerator] = []
 
     if DependencyMethods.PKGCONFIG in methods:
-        candidates.append(DependencyCandidate.from_dependency(
+        candidates.extend(DependencyCandidate.from_dependency(
             pkg, FlexiBLASPkgConfigDependency, (env, kwargs))
             for pkg in ['flexiblas64', 'flexiblas'])
 
