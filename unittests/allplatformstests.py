@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 import itertools
+import stat
 import subprocess
 import re
 import json
@@ -3231,6 +3232,38 @@ class AllPlatformTests(BasePlatformTests):
         self.assertRegex(out, r"\| \* 0.44.0: {'disabler'}")
         self.assertRegex(out, "WARNING: Project specifies a minimum meson_version '>= 0.45'")
         self.assertRegex(out, " * 0.47.0: {'dict'}")
+
+    def _check_readonly_copy(self, *, change_contents: bool):
+        with tempfile.TemporaryDirectory() as src:
+            (Path(src) / 'meson.build').write_text(
+                "project('copy')\n"
+                "configure_file(input: 'input.txt', output: 'output.txt', copy: true)\n",
+                encoding='utf-8')
+            source = Path(src) / 'input.txt'
+            source.write_bytes(b'original')
+            source.chmod(0o444)
+            try:
+                self.init(src)
+                output = Path(self.builddir) / 'output.txt'
+                self.assertFalse(output.stat().st_mode & stat.S_IWRITE)
+
+                if change_contents:
+                    source.chmod(0o644)
+                    source.write_bytes(b'changed')
+                    source.chmod(0o444)
+
+                self.init(src, extra_args=['--reconfigure'])
+                self.assertEqual(output.read_bytes(), source.read_bytes())
+                self.assertFalse(output.stat().st_mode & stat.S_IWRITE)
+            finally:
+                # Windows cannot delete read-only files during cleanup.
+                source.chmod(0o644)
+
+    def test_configure_copy_readonly_unchanged(self):
+        self._check_readonly_copy(change_contents=False)
+
+    def test_configure_copy_readonly_changed(self):
+        self._check_readonly_copy(change_contents=True)
 
     def test_configure_file_warnings(self):
         testdir = os.path.join(self.common_test_dir, "14 configure file")

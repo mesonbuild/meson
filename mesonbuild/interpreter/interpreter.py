@@ -3067,7 +3067,12 @@ class Interpreter(InterpreterBase, HoldableObject):
             if len(inputs_abs) != 1:
                 raise InterpreterException('Exactly one input file must be given in copy mode')
             self.create_build_subdir(self.current_build_dir())
-            shutil.copy2(inputs_abs[0], ofile_abs)
+            # Copying straight to the output fails on reconfigure if the input is
+            # read-only, because copy2 also copies the mode.
+            with mesonlib.TemporaryDirectoryWinProof(dir=os.path.dirname(ofile_abs)) as tmpdir:
+                dst_tmp = os.path.join(tmpdir, 'copy')
+                shutil.copy2(inputs_abs[0], dst_tmp)
+                mesonlib.replace_if_different(ofile_abs, dst_tmp)
 
         # Install file if requested, we check for the empty string
         # for backwards compatibility. That was the behaviour before

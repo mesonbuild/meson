@@ -692,6 +692,38 @@ class LinuxlikeTests(BasePlatformTests):
             self.assertEqual(stat.S_IMODE(output.stat().st_mode), 0o755)
             self.assertEqual(output.stat().st_mtime_ns, before.st_mtime_ns)
 
+    def _configure_copy(self, mode):
+        src = tempfile.TemporaryDirectory()
+        self.addCleanup(src.cleanup)
+        (Path(src.name) / 'meson.build').write_text(
+            "project('copy')\n"
+            "configure_file(input: 'script.in', output: 'script', copy: true)\n",
+            encoding='utf-8')
+        script = Path(src.name) / 'script.in'
+        script.write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
+        script.chmod(mode)
+        self.init(src.name)
+        return script, Path(self.builddir) / 'script'
+
+    def test_configure_copy_executable(self):
+        script, output = self._configure_copy(0o755)
+        self.init(str(script.parent), extra_args=['--reconfigure'])
+        self.assertEqual(stat.S_IMODE(output.stat().st_mode), 0o755)
+
+    def test_configure_copy_mode_change(self):
+        script, output = self._configure_copy(0o644)
+        script.chmod(0o755)
+        self.init(str(script.parent), extra_args=['--reconfigure'])
+        self.assertEqual(stat.S_IMODE(output.stat().st_mode), 0o755)
+
+    def test_configure_copy_unchanged(self):
+        script, output = self._configure_copy(0o644)
+        # Give the output a distinct timestamp to detect an unnecessary copy.
+        os.utime(output, (1000000000, 1000000000))
+        before = output.stat().st_mtime_ns
+        self.init(str(script.parent), extra_args=['--reconfigure'])
+        self.assertEqual(output.stat().st_mtime_ns, before)
+
     def test_installed_modes(self):
         '''
         Test that files installed by these tests have the correct permissions.
