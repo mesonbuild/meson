@@ -9,7 +9,6 @@ import typing as T
 
 from .run_tool import run_tool_on_targets, run_with_buffered_output
 from .. import build, mlog
-from ..mesonlib import PerMachine
 from ..wrap import WrapMode, wrap
 
 if T.TYPE_CHECKING:
@@ -23,14 +22,15 @@ async def run_and_confirm_success(cmdlist: T.List[str], environ: T.Dict[str, str
 
 class Rustdoc:
     def __init__(self, build: build.Build, tempdir: str, subprojects: T.Set[str]) -> None:
-        self.tools: PerMachine[T.List[str]] = PerMachine([], [])
+        # keyed on the machine names used by the introspection data
+        self.tools: T.Dict[str, T.List[str]] = {}
         self.warned: T.DefaultDict[str, bool] = defaultdict(lambda: False)
         self.tempdir = tempdir
         self.subprojects = subprojects
         for machine, compilers in build.environment.coredata.compilers.items():
             if 'rust' in compilers:
                 compiler = T.cast('RustCompiler', compilers['rust'])
-                self.tools[machine] = compiler.get_rust_tool('rustdoc')
+                self.tools[machine.get_lower_case_name()] = compiler.get_rust_tool('rustdoc')
 
     def warn_missing_rustdoc(self, machine: str) -> None:
         if self.warned[machine]:
@@ -44,7 +44,7 @@ class Rustdoc:
 
         for src_block in target['target_sources']:
             if 'compiler' in src_block and src_block['language'] == 'rust':
-                rustdoc = getattr(self.tools, src_block['machine'])
+                rustdoc = self.tools.get(src_block['machine'])
                 if not rustdoc:
                     self.warn_missing_rustdoc(src_block['machine'])
                     continue

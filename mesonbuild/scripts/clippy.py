@@ -10,7 +10,7 @@ import subprocess
 
 from .run_tool import run_tool_on_targets, run_with_buffered_output
 from .. import build, mlog
-from ..mesonlib import PerMachine, unwrap
+from ..mesonlib import unwrap
 from ..tooldetect import detect_ninja
 
 if T.TYPE_CHECKING:
@@ -18,13 +18,14 @@ if T.TYPE_CHECKING:
 
 class ClippyDriver:
     def __init__(self, build: build.Build, tempdir: str, args: list[str]):
-        self.tools: PerMachine[T.List[str]] = PerMachine([], [])
+        # keyed on the machine names used by the introspection data
+        self.tools: T.Dict[str, T.List[str]] = {}
         self.warned: T.DefaultDict[str, bool] = defaultdict(lambda: False)
         self.tempdir = tempdir
         for machine, compilers in build.environment.coredata.compilers.items():
             if 'rust' in compilers:
                 compiler = T.cast('RustCompiler', compilers['rust'])
-                self.tools[machine] = compiler.get_rust_tool('clippy-driver')
+                self.tools[machine.get_lower_case_name()] = compiler.get_rust_tool('clippy-driver')
         self.args = args
 
     def warn_missing_clippy(self, machine: str) -> None:
@@ -36,13 +37,13 @@ class ClippyDriver:
     def __call__(self, target: T.Dict[str, T.Any]) -> T.Iterable[T.Coroutine[None, None, int]]:
         for src_block in target['target_sources']:
             if 'compiler' in src_block and src_block['language'] == 'rust':
-                clippy = getattr(self.tools, src_block['machine'])
+                clippy = self.tools.get(src_block['machine'])
                 if not clippy:
                     self.warn_missing_clippy(src_block['machine'])
                     continue
 
                 cmdlist = list(clippy)
-                prev = None
+                prev: T.Optional[str] = None
                 lints_cap = None
                 for arg in src_block['parameters']:
                     if prev == '--cap-lints':

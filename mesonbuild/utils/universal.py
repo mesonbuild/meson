@@ -76,7 +76,6 @@ __all__ = [
     'InstallScriptFailure',
     'dump_conf_header',
     'OrderedSet',
-    'PerMachine',
     'ProgressBar',
     'Range',
     'RealPathAction',
@@ -571,30 +570,6 @@ class ThreeMachineChoice(enum.IntEnum):
 
     def get_lower_case_name(self) -> str:
         return MACHINE_NAMES[self.value]
-
-
-@dataclasses.dataclass(eq=False, order=False)
-class PerMachine(T.Generic[_T]):
-    build: _T
-    host: _T
-
-    def __getitem__(self, machine: MachineChoice) -> _T:
-        return [self.build, self.host][machine.value]
-
-    def __setitem__(self, machine: MachineChoice, val: _T) -> None:
-        setattr(self, machine.get_lower_case_name(), val)
-
-    def assign(self, build: _T, host: _T) -> None:
-        self.build = build
-        self.host = host
-
-    def __copy__(self) -> PerMachine[_T]:
-        build = copy.copy(self.build)
-        if self.host is self.build:
-            host = build
-        else:
-            host = copy.copy(self.host)
-        return PerMachine(build, host)
 
 
 @dataclasses.dataclass(eq=False)

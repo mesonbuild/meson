@@ -9,7 +9,7 @@ import typing as T
 
 from .base import DependencyCandidate, ExternalDependency, DependencyException, DependencyMethods, NotFoundDependency
 
-from ..mesonlib import listify, PerMachine, MesonBugException, MesonException
+from ..mesonlib import listify, MachineChoice, MesonBugException, MesonException
 from .. import mlog
 
 if T.TYPE_CHECKING:
@@ -103,7 +103,7 @@ def find_external_dependency(name: str, env: 'Environment', kwargs: DependencyOb
     display_name = display_name_map.get(lname, lname)
 
     for_machine = kwargs['native']
-    type_text = PerMachine('Build-time', 'Run-time')[for_machine] + ' dependency'
+    type_text = ('Build-time' if for_machine is MachineChoice.BUILD else 'Run-time') + ' dependency'
 
     # build a list of dependency methods to try
     if candidates is None:

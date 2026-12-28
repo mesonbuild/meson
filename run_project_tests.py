@@ -326,7 +326,7 @@ do_debug = under_ci or print_debug
 no_meson_log_msg = 'No meson-log.txt found.'
 
 compiler_id_map: T.Dict[str, str]  = {}
-all_compilers: mesonlib.PerMachine[T.Dict[Language, T.Optional[compilers.Compiler]]] = mesonlib.PerMachine({}, {})
+all_compilers: T.Dict[MachineChoice, T.Dict[Language, T.Optional[compilers.Compiler]]] = {MachineChoice.BUILD: {}, MachineChoice.HOST: {}}
 tool_vers_map:   T.Dict[str, str]  = {}
 
 compile_commands:   T.List[str]
@@ -407,7 +407,7 @@ def platform_fix_name(fname: str, canonical_compiler: str, env: environment.Envi
 def validate_install(test: TestDef, installdir: Path, env: environment.Environment) -> str:
     ret_msg = ''
     expected_raw: T.List[Path] = []
-    c_compiler = all_compilers.host.get('c')
+    c_compiler = all_compilers[MachineChoice.HOST].get('c')
 
     # We cannot do validation without a C compiler for the host
     if c_compiler is None:
@@ -648,7 +648,7 @@ class GlobalState(T.NamedTuple):
     backend:      'Backend'
     backend_flags: T.List[str]
 
-    all_compilers: mesonlib.PerMachine[T.Dict[Language, T.Optional[compilers.Compiler]]] = mesonlib.PerMachine({}, {})
+    all_compilers: T.Dict[MachineChoice, T.Dict[Language, T.Optional[compilers.Compiler]]] = {MachineChoice.BUILD: {}, MachineChoice.HOST: {}}
 
 def run_test(test: TestDef,
              extra_args: T.List[str],
@@ -981,7 +981,7 @@ def gather_tests(testdir: Path, category: TestCategory, only: T.List[str]) -> T.
 
 
 def have_java() -> bool:
-    return all_compilers.host['java'] is not None and shutil.which('java') is not None
+    return all_compilers[MachineChoice.HOST]['java'] is not None and shutil.which('java') is not None
 
 def skip_dont_care(t: TestDef) -> bool:
     # Everything is optional when not running on CI
@@ -1002,7 +1002,7 @@ def skip_csharp(backend: Backend) -> bool:
         return True
     if not shutil.which('resgen'):
         return True
-    comp = all_compilers.host['cs']
+    comp = all_compilers[MachineChoice.HOST]['cs']
     if comp is None:
         return True
     if comp.id == 'mono':
@@ -1069,16 +1069,16 @@ def detect_tests_to_run(only: T.Dict[str, T.List[str]], use_tmp: bool) -> T.List
         TestCategory('platform-android', 'android', not mesonlib.is_android()),
         TestCategory('java', 'java', backend is not Backend.ninja or not have_java()),
         TestCategory('C#', 'csharp', skip_csharp(backend)),
-        TestCategory('vala', 'vala', backend is not Backend.ninja or all_compilers.host['vala'] is None),
-        TestCategory('cython', 'cython', backend is not Backend.ninja or all_compilers.host['cython'] is None),
-        TestCategory('rust', 'rust', backend is not Backend.ninja or all_compilers.host['rust'] is None),
-        TestCategory('d', 'd', backend is not Backend.ninja or all_compilers.host['d'] is None),
-        TestCategory('objective c', 'objc', backend not in (Backend.ninja, Backend.xcode) or all_compilers.host['objc'] is None),
-        TestCategory('objective c++', 'objcpp', backend not in (Backend.ninja, Backend.xcode) or all_compilers.host['objcpp'] is None),
-        TestCategory('fortran', 'fortran', backend is not Backend.ninja or all_compilers.host['fortran'] is None),
-        TestCategory('swift', 'swift', backend not in (Backend.ninja, Backend.xcode) or all_compilers.host['swift'] is None),
+        TestCategory('vala', 'vala', backend is not Backend.ninja or all_compilers[MachineChoice.HOST]['vala'] is None),
+        TestCategory('cython', 'cython', backend is not Backend.ninja or all_compilers[MachineChoice.HOST]['cython'] is None),
+        TestCategory('rust', 'rust', backend is not Backend.ninja or all_compilers[MachineChoice.HOST]['rust'] is None),
+        TestCategory('d', 'd', backend is not Backend.ninja or all_compilers[MachineChoice.HOST]['d'] is None),
+        TestCategory('objective c', 'objc', backend not in (Backend.ninja, Backend.xcode) or all_compilers[MachineChoice.HOST]['objc'] is None),
+        TestCategory('objective c++', 'objcpp', backend not in (Backend.ninja, Backend.xcode) or all_compilers[MachineChoice.HOST]['objcpp'] is None),
+        TestCategory('fortran', 'fortran', backend is not Backend.ninja or all_compilers[MachineChoice.HOST]['fortran'] is None),
+        TestCategory('swift', 'swift', backend not in (Backend.ninja, Backend.xcode) or all_compilers[MachineChoice.HOST]['swift'] is None),
         # CUDA tests on Windows: use Ninja backend:  python run_project_tests.py --only cuda --backend ninja
-        TestCategory('cuda', 'cuda', backend not in (Backend.ninja, Backend.xcode) or all_compilers.host['cuda'] is None),
+        TestCategory('cuda', 'cuda', backend not in (Backend.ninja, Backend.xcode) or all_compilers[MachineChoice.HOST]['cuda'] is None),
         TestCategory('python3', 'python3', backend is not Backend.ninja or 'python3' not in sys.executable),
         TestCategory('python', 'python'),
         TestCategory('fpga', 'fpga', shutil.which('yosys') is None),
@@ -1474,7 +1474,7 @@ def detect_system_compiler(options: 'CompilerArgumentType') -> None:
                 all_compilers[machine][lang] = comp
 
     print_compilers(MachineChoice.HOST)
-    if all_compilers.build:
+    if all_compilers[MachineChoice.BUILD]:
         print_compilers(MachineChoice.BUILD)
 
 

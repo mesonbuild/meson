@@ -30,7 +30,7 @@ from ..interpreterbase import (
     PosArgInfo, OptArgInfo,
 )
 from ..interpreter.interpreterobjects import Doctest
-from ..mesonlib import (is_parent_path, File, MachineChoice, MesonException, PerMachine)
+from ..mesonlib import (is_parent_path, File, MachineChoice, MesonException)
 from ..programs import ExternalProgram, NonExistingExternalProgram
 
 if T.TYPE_CHECKING:
@@ -185,7 +185,7 @@ class RustWorkspace(ModuleObject):
         """Returns list of package names in workspace."""
         package_names = [pkg.manifest.package.name
                          for pkg in self.ws.packages.values()
-                         if pkg.cfg.host or pkg.cfg.build]
+                         if pkg.cfg]
         return sorted(package_names)
 
     @TypedArgs(
@@ -309,7 +309,7 @@ class RustPackage(RustCrate):
 
     def __init__(self, state: ModuleState, rust_ws: RustWorkspace, package: cargo.PackageState, for_machine: MachineChoice) -> None:
         super().__init__(state, rust_ws, package, for_machine)
-        if not package.cfg[self.for_machine]:
+        if self.for_machine not in package.cfg:
             raise MesonException(f"package {self.package.manifest.package.name}-{self.package.manifest.package.version} not configured for {self.for_machine}")
 
         self.methods.update({
@@ -385,7 +385,7 @@ class RustPackage(RustCrate):
             # dependent crates are not compiled separately for build and host;
             # do not use 'native: true' to allow linking to them without warnings
             kwargs.setdefault('native', MachineChoice.HOST)
-        cfg = self.package.cfg[kwargs['native']]
+        cfg = self.package.cfg.get(kwargs['native'])
         if not cfg:
             raise MesonException(f"package {self.package.manifest.package.name}-{self.package.manifest.package.version} not configured for {self.for_machine}")
 
@@ -642,7 +642,7 @@ class RustModule(ExtensionModule):
 
     INFO = ModuleInfo('rust', '0.57.0', stabilized='1.0.0')
     _bindgen_rust_target: T.Optional[str]
-    rustdoc: PerMachine[T.Optional[ExternalProgram]] = PerMachine(None, None)
+    rustdoc: T.Dict[MachineChoice, ExternalProgram] = {}
 
     def __init__(self, interpreter: Interpreter) -> None:
         super().__init__(interpreter)
@@ -845,7 +845,7 @@ class RustModule(ExtensionModule):
         if workdir:
             tkwargs['args'].append('--test-run-directory=' + workdir)
 
-        if self.rustdoc[base_target.for_machine] is None:
+        if base_target.for_machine not in self.rustdoc:
             rustc = T.cast('RustCompiler', base_target.compilers['rust'])
             rustdoc = rustc.get_rustdoc()
             if rustdoc:

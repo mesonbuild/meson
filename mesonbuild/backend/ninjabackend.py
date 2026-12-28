@@ -32,7 +32,7 @@ from ..arglist import CompilerArgs
 from ..compilers import Compiler, is_library
 from ..linkers import ArLikeLinker, StaticLinker, VisualStudioLikeLinkerMixin
 from ..mesonlib import (
-    File, LibType, MachineChoice, MesonBugException, MesonException, OrderedSet, PerMachine,
+    File, LibType, MachineChoice, MesonBugException, MesonException, OrderedSet,
     ProgressBar, quote_arg, unique_list, cmd_quote
 )
 from ..mesonlib import as_posix, get_compiler_for_source, has_path_sep, is_parent_path, lookbehind, path_has_root
@@ -545,7 +545,7 @@ class NinjaBackend(backends.Backend):
         # 1st level: target; 2nd: compiler or linker; 3rd: individual keys
         self.introspection_data: dict[str, dict[tuple[str, tuple[str, ...]] | tuple[str, ...],
                                                 TargetIntrospectionData]] = {}
-        self.created_llvm_ir_rule = PerMachine(False, False)
+        self.created_llvm_ir_rule: T.Set[MachineChoice] = set()
         self.rust_crates: T.Dict[str, RustCrate] = {}
         self.implicit_meson_outs: T.List[str] = []
         self._uses_dyndeps = False
@@ -556,7 +556,7 @@ class NinjaBackend(backends.Backend):
         # hence we disable them if 'cuda' is enabled globally. See also
         # - https://github.com/mesonbuild/meson/pull/9453
         # - https://github.com/mesonbuild/meson/issues/9479#issuecomment-953485040
-        self.allow_thin_archives = PerMachine[bool](True, True)
+        self.allow_thin_archives: T.Dict[MachineChoice, bool] = {}
         # The compiled standard library modules, by file name
         self.import_std: T.Dict[str, ImportStdInfo] = {}
 
@@ -663,9 +663,9 @@ class NinjaBackend(backends.Backend):
             raise MesonBugException('We do not expect the ninja backend to be given a valid \'vslite_ctx\'')
         if self.environment:
             for for_machine, comps in self.environment.coredata.compilers.items():
+                self.allow_thin_archives[for_machine] = 'cuda' not in comps
                 if 'cuda' in comps:
                     mlog.debug('cuda enabled globally, disabling thin archives for {}, since nvcc/nvlink cannot handle thin archives natively'.format(for_machine))
-                    self.allow_thin_archives[for_machine] = False
 
         ninja = tooldetect.detect_ninja_command_and_version(log=True)
         if self.environment.coredata.optstore.get_value_for(OptionKey('vsenv')):
@@ -2324,7 +2324,7 @@ class NinjaBackend(backends.Backend):
 
     @staticmethod
     def get_rule_suffix(for_machine: MachineChoice) -> str:
-        return PerMachine('_FOR_BUILD', '')[for_machine]
+        return '_FOR_BUILD' if for_machine is MachineChoice.BUILD else ''
 
     @classmethod
     def get_compiler_rule_name(cls, lang: str, for_machine: MachineChoice, mode: str = 'COMPILER') -> str:
@@ -2684,7 +2684,7 @@ https://gcc.gnu.org/bugzilla/show_bug.cgi?id=47485'''))
         self.add_rule(NinjaRule(rule, cmd, [], 'Dep hack', restat=True))
 
     def generate_llvm_ir_compile_rule(self, compiler: Compiler) -> None:
-        if self.created_llvm_ir_rule[compiler.for_machine]:
+        if compiler.for_machine in self.created_llvm_ir_rule:
             return
         rule = self.get_compiler_rule_name('llvm_ir', compiler.for_machine)
         command = compiler.get_exelist()
@@ -2694,7 +2694,7 @@ https://gcc.gnu.org/bugzilla/show_bug.cgi?id=47485'''))
         options = self._rsp_options(compiler)
 
         self.add_rule(NinjaRule(rule, command, args, description, **options))
-        self.created_llvm_ir_rule[compiler.for_machine] = True
+        self.created_llvm_ir_rule.add(compiler.for_machine)
 
     def generate_tasking_mil_compile_rules(self, compiler: Compiler) -> None:
         rule = self.get_compiler_rule_name('tasking_mil_compile', compiler.for_machine)
