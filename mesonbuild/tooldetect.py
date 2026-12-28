@@ -62,7 +62,8 @@ def detect_llvm_cov(suffix: T.Optional[str] = None) -> T.Optional[str]:
 
 def compute_llvm_suffix(coredata: coredata.CoreData) -> T.Optional[str]:
     # Check to see if the user is trying to do coverage for either a C or C++ project
-    compilers = coredata.compilers[MachineChoice.BUILD]
+    # llvm-cov must match the compiler that instrumented the project's binaries
+    compilers = coredata.compilers[MachineChoice.HOST]
     cpp_compiler_is_clang = 'cpp' in compilers and compilers['cpp'].id == 'clang'
     c_compiler_is_clang = 'c' in compilers and compilers['c'].id == 'clang'
     # Extract first the C++ compiler if available. If it's a Clang of some kind, compute the suffix if possible
