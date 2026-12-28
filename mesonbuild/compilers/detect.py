@@ -1272,22 +1272,22 @@ def detect_rust_compiler(env: 'Environment', for_machine: MachineChoice) -> Rust
 def detect_d_compiler(env: 'Environment', for_machine: MachineChoice) -> Compiler:
     from . import c, d
 
-    # Detect the target architecture, required for proper architecture handling on Windows.
-    # MSVC compiler is required for correct platform detection.
-    c_compiler: CompilerDict = {'c': detect_c_compiler(env, for_machine)}
-    is_msvc = isinstance(c_compiler['c'], c.VisualStudioCCompiler)
-    if not is_msvc:
-        c_compiler = {}
+    compilers: CompilerDict = env.coredata.compilers[for_machine]
+    arch = env.machines[for_machine].cpu_family
+    if (arch == 'unknown' and not env.is_cross_build(for_machine)) \
+            or (env.machines[for_machine].is_windows() and 'c' not in compilers):
+        compilers = {'c': detect_c_compiler(env, for_machine)}
+        if arch == 'unknown' and not env.is_cross_build(for_machine):
+            arch = detect_cpu_family(compilers)
 
-    arch = detect_cpu_family(c_compiler)
-    if is_msvc and arch == 'x86':
+    if 'c' in compilers and isinstance(compilers['c'], c.VisualStudioCCompiler) and arch == 'x86':
         arch = 'x86_mscoff'
 
     popen_exceptions = {}
     info = env.machines[for_machine]
-    compilers, ccache = _get_compilers(env, 'd', for_machine)
+    d_compilers, ccache = _get_compilers(env, 'd', for_machine)
     cls: T.Type[d.DCompiler]
-    for exelist in compilers:
+    for exelist in d_compilers:
         # Search for a D compiler.
         # We prefer LDC over GDC unless overridden with the DC
         # environment variable because LDC has a much more
@@ -1382,7 +1382,7 @@ def detect_d_compiler(env: 'Environment', for_machine: MachineChoice) -> Compile
                 full_version=full_version, linker=linker)
         raise EnvironmentException('Unknown compiler: ' + join_args(exelist))
 
-    _handle_exceptions(popen_exceptions, compilers)
+    _handle_exceptions(popen_exceptions, d_compilers)
 
 def detect_swift_compiler(env: 'Environment', for_machine: MachineChoice) -> Compiler:
     from .swift import SwiftCompiler
