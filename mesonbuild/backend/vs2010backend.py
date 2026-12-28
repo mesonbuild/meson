@@ -277,7 +277,6 @@ class Vs2010Backend(backends.Backend):
             raise MesonBugException('We do not expect any vs backend to generate with \'capture = True\'')
         self.detect_toolset()
         self.platform = self.get_platform(MachineChoice.HOST)
-        self.build_platform = self.get_platform(MachineChoice.BUILD)
 
         buildtype = self.environment.coredata.optstore.get_value_for(OptionKey('buildtype'))
         assert isinstance(buildtype, str), 'for mypy'
@@ -439,10 +438,7 @@ class Vs2010Backend(backends.Backend):
                                     self.platform, buildtype, self.platform))
             # Create the solution configuration
             for project_index, p in enumerate(projlist):
-                if p[3] is MachineChoice.BUILD:
-                    config_platform = self.build_platform
-                else:
-                    config_platform = self.platform
+                config_platform = self.get_platform(p[3])
                 # Add to the list of projects in this solution
                 for buildtype in multi_config_buildtype_list:
                     ofile.write('\t\t{%s}.%s|%s.ActiveCfg = %s|%s\n' %
@@ -693,10 +689,7 @@ class Vs2010Backend(backends.Backend):
         self._prettyprint_vcxproj_xml(ET.ElementTree(root), ofname)
 
     def gen_custom_target_vcxproj(self, target: build.CustomTarget, ofname: str, guid: str) -> None:
-        if target.for_machine is MachineChoice.BUILD:
-            platform = self.build_platform
-        else:
-            platform = self.platform
+        platform = self.get_platform(target.for_machine)
         (root, type_config) = self.create_basic_project(target.name,
                                                         temp_dir=target.get_id(),
                                                         guid=guid,
@@ -734,11 +727,7 @@ class Vs2010Backend(backends.Backend):
         self._prettyprint_vcxproj_xml(ET.ElementTree(root), ofname)
 
     def gen_compile_target_vcxproj(self, target: build.CompileTarget, ofname: str, guid: str) -> None:
-        if target.for_machine is MachineChoice.BUILD:
-            platform = self.build_platform
-        else:
-            platform = self.platform
-
+        platform = self.get_platform(target.for_machine)
         masm = self.get_masm_type(target)
 
         (root, type_config) = self.create_basic_project(target.name,
@@ -1525,10 +1514,7 @@ class Vs2010Backend(backends.Backend):
             pdb = ET.SubElement(link, 'ProgramDataBaseFileName')
             pdb.text = f'$(OutDir){target.name}.pdb'
         targetmachine = ET.SubElement(link, 'TargetMachine')
-        if target.for_machine is MachineChoice.BUILD:
-            targetplatform = platform.lower()
-        else:
-            targetplatform = self.platform.lower()
+        targetplatform = self.get_platform(target.for_machine)
         if targetplatform == 'win32':
             targetmachine.text = 'MachineX86'
         elif targetplatform == 'x64' or detect_microsoft_gdk(targetplatform):
@@ -1613,11 +1599,7 @@ class Vs2010Backend(backends.Backend):
         (sources, headers, objects, _languages) = self.split_sources(target.sources)
         if self.is_unity(target):
             sources = self.generate_unity_files(target, sources)
-        if target.for_machine is MachineChoice.BUILD:
-            platform = self.build_platform
-        else:
-            platform = self.platform
-
+        platform = self.get_platform(target.for_machine)
         masm = self.get_masm_type(target)
 
         tfilename = os.path.splitext(target.get_filename())
@@ -2155,7 +2137,7 @@ class Vs2010Backend(backends.Backend):
         if 'masm' not in target.compilers:
             return None
 
-        platform = self.build_platform if target.for_machine is MachineChoice.BUILD else self.platform
+        platform = self.get_platform(target.for_machine)
         if platform in {'ARM', 'arm64', 'arm64ec'}:
             return 'marmasm'
         else:
