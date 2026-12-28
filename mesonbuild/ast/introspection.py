@@ -14,7 +14,7 @@ from ..build import Executable, Jar, SharedLibrary, SharedModule, StaticLibrary,
 from ..compilers import detect_compiler_for
 from ..interpreterbase import InvalidArguments, UnknownValue, Feature
 from ..interpreter import type_checking
-from ..mesonlib import MachineChoice, SubProject
+from ..mesonlib import MachineChoice, SubProject, ThreeMachineChoice
 from ..options import OptionKey
 from ..mparser import BaseNode, ArrayNode, ElementaryNode, IdNode, FunctionNode, StringNode
 from .interpreter import AstInterpreter, IntrospectionBuildTarget, IntrospectionDependency
@@ -44,6 +44,23 @@ BUILD_TARGET_FUNCTIONS = [
     'static_library', 'both_libraries'
 ]
 
+def _make_introspection_env(source_root: str,
+                            cross_file: T.Optional[str]) -> environment.Environment:
+    options = environment.EmptyCMDOptions(cross_file)
+    env = environment.Environment(source_root, None, options)
+    # Introspection evaluates both native and non-native branches, so all
+    # logical machines must be defined.
+    env.machine_map = environment.MachineMap(MachineChoice.BUILD, MachineChoice.HOST,
+                                             ThreeMachineChoice.TARGET)
+    machine_info = env.machines[MachineChoice.HOST]
+    env.machines[MachineChoice.BUILD] = machine_info
+    env.machines[ThreeMachineChoice.TARGET] = machine_info
+    env.binaries[MachineChoice.BUILD] = env.binaries[MachineChoice.HOST]
+    env.properties[MachineChoice.BUILD] = env.properties[MachineChoice.HOST]
+    env.cmakevars[MachineChoice.BUILD] = env.cmakevars[MachineChoice.HOST]
+    env.create_new_coredata(options)
+    return env
+
 class IntrospectionInterpreter(AstInterpreter):
     # If you run `meson setup ...` the `Interpreter`-class walks over the AST.
     # If you run `meson rewrite ...` and `meson introspect meson.build ...`,
@@ -60,8 +77,7 @@ class IntrospectionInterpreter(AstInterpreter):
                  subproject_dir: str = 'subprojects',
                  env: T.Optional[environment.Environment] = None,
                  invoker_method_default_options: T.Optional[OptionDict] = None):
-        options = environment.EmptyCMDOptions(cross_file)
-        env_ = env or environment.Environment(source_root, None, options)
+        env_ = env or _make_introspection_env(source_root, cross_file)
         super().__init__(source_root, subdir, subproject, subproject_dir, env_, visitors=visitors)
 
         self.cross_file = cross_file
