@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import textwrap
 import typing as T
-import functools
 import os
 
 from .. import options
@@ -40,6 +39,7 @@ if T.TYPE_CHECKING:
 class FortranCompiler(CLikeCompiler, Compiler):
 
     language = 'fortran'
+    _pointer_type = 'type(c_ptr)'
 
     def __init__(self, exelist: T.List[str], version: str, for_machine: MachineChoice,
                  env: Environment, linker: T.Optional['DynamicLinker'] = None,
@@ -249,13 +249,6 @@ class FortranCompiler(CLikeCompiler, Compiler):
         if res.returncode != 0:
             raise mesonlib.EnvironmentException('Could not run sizeof test binary.')
         return int(res.stdout), res.cached
-
-    @functools.lru_cache()
-    def output_is_64bit(self) -> bool:
-        '''
-        returns true if the output produced is 64-bit, false if 32-bit
-        '''
-        return self.sizeof('type(c_ptr)', '')[0] == 8
 
 
 class GnuFortranCompiler(GnuCompiler, FortranCompiler):

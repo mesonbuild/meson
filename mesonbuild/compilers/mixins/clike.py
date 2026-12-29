@@ -139,6 +139,7 @@ class CLikeCompiler(Compiler):
     find_library_cache: T.Dict[T.Tuple[T.Tuple[str, ...], str, T.Tuple[str, ...], str, LibType, bool, bool], T.Optional[T.List[str]]] = {}
     find_framework_cache: T.Dict[T.Tuple[T.Tuple[str, ...], str, T.Tuple[str, ...], bool], T.Optional[T.List[str]]] = {}
     internal_libs = arglist.UNIXY_COMPILER_INTERNAL_LIBS
+    _pointer_type = 'void *'
 
     def __init__(self) -> None:
         # If a child ObjC or CPP class has already set it, don't set it ourselves
@@ -200,6 +201,13 @@ class CLikeCompiler(Compiler):
         '''
         return []
 
+    @staticmethod
+    def _matches_elf_class(path: str, elf_class: int) -> bool:
+        with open(path, 'rb') as f:
+            header = f.read(5)
+        # A .so can also be a linker script.
+        return header[:4] != b'\x7fELF' or (len(header) == 5 and header[4] == elf_class)
+
     @functools.lru_cache()
     def _get_library_dirs(self, elf_class: T.Optional[int] = None) -> 'ImmutableListProtocol[str]':
         # TODO: replace elf_class with enum
@@ -223,14 +231,8 @@ class CLikeCompiler(Compiler):
             for f in files:
                 file_to_check = os.path.join(d, f)
                 try:
-                    with open(file_to_check, 'rb') as fd:
-                        header = fd.read(5)
-                        # if file is not an ELF file, it's weird, but accept dir
-                        # if it is elf, and the class matches, accept dir
-                        if header[1:4] != b'ELF' or int(header[4]) == elf_class:
-                            retval.append(d)
-                        # at this point, it's an ELF file which doesn't match the
-                        # appropriate elf_class, so skip this one
+                    if self._matches_elf_class(file_to_check, elf_class):
+                        retval.append(d)
                     # stop scanning after the first successful read
                     break
                 except OSError:
@@ -1111,7 +1113,10 @@ class CLikeCompiler(Compiler):
         '''
         returns true if the output produced is 64-bit, false if 32-bit
         '''
-        return self.sizeof('void *', '')[0] == 8
+        size = self.sizeof(self._pointer_type, '')[0]
+        if size not in (4, 8):
+            raise mesonlib.EnvironmentException('Could not determine target pointer size.')
+        return size == 8
 
     def _find_library_real(self, libname: str, extra_dirs: T.List[str], code: str, libtype: LibType,
                            lib_prefix_warning: bool, ignore_system_dirs: bool,
@@ -1135,9 +1140,7 @@ class CLikeCompiler(Compiler):
         # Not found or we want to use a specific libtype? Try to find the
         # library file itself.
         patterns = self.get_library_naming(libtype)
-        # try to detect if we are 64-bit or 32-bit. If we can't
-        # detect, we will just skip path validity checks done in
-        # get_library_dirs() call
+        # Skip ELF class checks if the target pointer size is unknown.
         try:
             if self.output_is_64bit():
                 elf_class = 2
@@ -1190,10 +1193,15 @@ class CLikeCompiler(Compiler):
                         # a shared library.
                         skip_link_check |= (not shared_link_args)
 
-                    # When skip_link_check is True (e.g. for pkg-config
-                    # libraries which are trusted to be linkable), skip the
-                    # potentially expensive link check and just verify that the
-                    # file exists.
+                    # Paths from pkg-config bypass the directory filter in
+                    # get_library_dirs(). When resolving -lfoo without linking,
+                    # skip shared objects of the wrong ELF class.
+                    if skip_link_check and elf_class and compilers.soregex.match(trial):
+                        try:
+                            if not self._matches_elf_class(trial, elf_class):
+                                continue
+                        except OSError:
+                            continue
                     if skip_link_check or self.links(code, extra_args=extra_args, disable_cache=True)[0]:
                         trial_result = trial
                         break

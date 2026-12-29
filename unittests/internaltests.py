@@ -48,7 +48,7 @@ from mesonbuild.interpreterbase import (
 from mesonbuild.mesonlib import (
     EnvironmentVariables, FileMode, LibType, MachineChoice, SimpleABC, Version, is_windows, is_osx,
     is_cygwin, is_openbsd, search_version, MesonException, EnvironmentException, python_command,
-    version_check_to_range,
+    version_check_to_range, is_sunos,
 )
 from mesonbuild.options import OptionKey, UserBooleanOption
 from mesonbuild.interpreter.type_checking import (
@@ -725,6 +725,31 @@ InstalledDir: /usr/bin'''), '14.0.0-1ubuntu1.1')
         with mock.patch.object(cc, 'links', fake_links):
             cc.find_library('foo', [])
 
+    def test_find_library_elf_class(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            lib32 = Path(tmpdir) / 'lib32'
+            lib64 = Path(tmpdir) / 'lib64'
+            lib32.mkdir()
+            lib64.mkdir()
+            (lib32 / 'libfoo.so').write_bytes(b'\x7fELF\x01')
+            (lib64 / 'libfoo.so').write_bytes(b'\x7fELF\x02')
+            (lib32 / 'libscript.so').write_text('GROUP ( libfoo.so )', encoding='ascii')
+
+            # A failed sizeof probe gives us no reason to reject the first file.
+            for size, first, second, expected in [(8, lib32, lib64, lib64),
+                                                  (4, lib64, lib32, lib32),
+                                                  (-1, lib64, lib32, lib64)]:
+                cc = self._fake_gnu_cc()
+                cc.info.system = 'linux'
+                with self.subTest(size=size), mock.patch.object(cc, 'sizeof', return_value=(size, False)), \
+                        mock.patch.object(cc, 'links') as links:
+                    dirs = [str(first), str(second)]
+                    found = cc.find_library('foo', dirs, ignore_system_dirs=True, skip_link_check=True)
+                    self.assertEqual(found, [(expected / 'libfoo.so').as_posix()])
+                    found = cc.find_library('script', dirs, ignore_system_dirs=True, skip_link_check=True)
+                    self.assertEqual(found, [(lib32 / 'libscript.so').as_posix()])
+                    links.assert_not_called()
+
     def test_compiler_args_class_gnuld(self):
         ## Test --start/end-group
         # QccCCompiler shares GnuCCompiler's GNU-linker group/dedup handling
@@ -1321,6 +1346,8 @@ InstalledDir: /usr/bin'''), '14.0.0-1ubuntu1.1')
             env.machines.host.system = 'windows'
             self._test_all_naming(cc, patterns, 'windows-mingw')
 
+        if is_sunos():
+            env.machines.host.system = 'sunos'
         self._test_find_library_undefined(cc)
 
     def _test_find_library_undefined(self, cc):
@@ -1340,6 +1367,8 @@ InstalledDir: /usr/bin'''), '14.0.0-1ubuntu1.1')
             # use of x86_64 is hardcoded in run_tests.py:get_fake_env()
             if is_osx():
                 subprocess.check_call(['clang', '-c', str(src), '-o', str(out), '-arch', 'x86_64'])
+            elif is_sunos():
+                subprocess.check_call(['gcc', '-fPIC', '-c', str(src), '-o', str(out)])
             else:
                 subprocess.check_call(['gcc', '-c', str(src), '-o', str(out)])
             subprocess.check_call(['ar', 'csr', str(name), str(out)])
