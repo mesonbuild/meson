@@ -129,7 +129,7 @@ methods:
       type: bool | feature
       default: false
       since: 1.5.0
-      description:
+      description: |
         When set to `true`, Meson will halt if the check fails.
 
         When set to a [`feature`](Build-options.md#features) option, the feature
@@ -151,7 +151,7 @@ methods:
       type: bool | feature
       default: false
       since: 0.50.0
-      description:
+      description: |
         When set to `true`, Meson will halt if the header check fails.
 
         When set to a [`feature`](Build-options.md#features) option, the feature
@@ -165,7 +165,7 @@ methods:
       type: bool | feature
       default: false
       since: 1.3.0
-      description:
+      description: |
         When set to `true`, Meson will halt if the check fails.
 
         When set to a [`feature`](Build-options.md#features) option, the feature
@@ -294,8 +294,8 @@ methods:
   since: 0.40.0
   kwargs_inherit: compiler._common
   description: |
-    Computes the value of the given expression
-    (as an example `1 + 2`). When cross compiling this is evaluated with
+    Computes the value of the given expression (as an example `1 + 2`).
+    When cross compiling this is evaluated with
     an iterative algorithm, you can specify keyword arguments `low`
     (defaults to -1024), `high` (defaults to 1024) and `guess` to
     specify max and min values for the search and the value to try

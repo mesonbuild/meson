@@ -9,6 +9,7 @@ from .model import (
     ReferenceManual,
     Function,
     Method,
+    NamedObject,
     Object,
     ObjectType,
     Type,
@@ -37,6 +38,8 @@ FunctionDictType = T.Dict[
         T.List[str],
     ]
 ]
+
+_N = T.TypeVar('_N', bound=NamedObject)
 
 _ROOT_BASENAME = 'Reference-manual'
 
@@ -134,6 +137,13 @@ class GeneratorMD(GeneratorBase):
 
         self._write_file(result, file_id)
 
+    @staticmethod
+    def code_brief(raw: _N) -> str:
+        """Render brief strings with [[link]]s transformed to [[#link]]."""
+        brief = GeneratorBase.brief(raw)
+        # Remove markdown links
+        brief = re.sub(r'\[([^\]]+)\]\([^\)]+\)', r'\1', brief)
+        return re.sub(r'\[\[([^#])', r'[[#\1', brief)
 
     # Actual generator functions
     def _gen_func_or_method(self, func: Function) -> FunctionDictType:
@@ -170,54 +180,56 @@ class GeneratorMD(GeneratorBase):
             all_args += func.optargs
             all_args += [func.varargs] if func.varargs else []
 
-            max_type_len = 0
             max_name_len = 0
             if all_args:
-                max_type_len = max([len_stripped(render_type(x.type)) for x in all_args])
-                max_name_len = max([len(x.name) for x in all_args])
+                max_name_len = max(
+                    [len(x.name) + 2 for x in func.posargs] +
+                    [len(x.name) + 4 for x in func.optargs] +
+                    [len(func.varargs.name) + 5 if func.varargs else 0]
+                )
 
             # Generate some common strings
-            def prepare(arg: ArgBase, link: bool = True) -> T.Tuple[str, str, str, str]:
+            def prepare(arg: ArgBase, extra_len: int = 0, link: bool = True) -> T.Tuple[str, str, str]:
                 type_str = render_type(arg.type, True)
-                type_len = len_stripped(type_str)
-                type_space = ' ' * (max_type_len - type_len)
-                name_space = ' ' * (max_name_len - len(arg.name))
+                name_space = ' ' * (max_name_len - (len(arg.name) + extra_len))
                 name_str = f'<b>{arg.name.replace("<", "&lt;").replace(">", "&gt;")}</b>'
                 if link:
                     name_str = f'<a href="#{arg_anchor(arg)}">{name_str}</a>'
 
-                return type_str, type_space, name_str, name_space
+                return type_str, name_str, name_space
 
             for i in func.posargs:
-                type_str, type_space, name_str, name_space = prepare(i)
-                signature += f'  {type_str}{type_space} {name_str},{name_space}     # {self.brief(i)}\n'
+                type_str, name_str, name_space = prepare(i, extra_len=2)
+                signature += f'  # {self.code_brief(i)}\n  &lt;<i>{name_str}</i>&gt;{name_space} : {type_str},\n'
 
             for i in func.optargs:
-                type_str, type_space, name_str, name_space = prepare(i)
-                signature += f'  {type_str}{type_space} [{name_str}],{name_space}   # {self.brief(i)}\n'
+                type_str, name_str, name_space = prepare(i, extra_len=4)
+                signature += f'  # {self.code_brief(i)}\n  [&lt;<i>{name_str}</i>&gt;]{name_space} : {type_str},\n'
 
             if func.varargs:
-                type_str, type_space, name_str, name_space = prepare(func.varargs, link=False)
-                signature += f'  {type_str}{type_space} {name_str}...,{name_space}  # {self.brief(func.varargs)}\n'
+                type_str, name_str, name_space = prepare(func.varargs, extra_len=5, link=False)
+                signature += f'  # {self.code_brief(func.varargs)}\n  &lt;<i>{name_str}</i>&gt;...{name_space} : {type_str},\n'
 
             # Abort if there are no kwargs
             if not func.kwargs:
                 return signature + ')'
 
-            # Only add this separator if there are any posargs
-            if all_args:
-                signature += '\n  # Keyword arguments:\n'
+            signature += '\n# Keyword arguments:\n'
 
             # Recalculate lengths for kwargs
-            all_args = list(func.kwargs.values())
-            max_type_len = max([len_stripped(render_type(x.type)) for x in all_args])
-            max_name_len = max([len(x.name) for x in all_args])
+            all_kwargs = list(func.kwargs.values())
 
-            for kwarg in self.sorted_and_filtered(list(func.kwargs.values())):
-                type_str, type_space, name_str, name_space = prepare(kwarg)
-                required = ' <i>[required]</i> ' if kwarg.required else '            '
-                required = required if any([x.required for x in func.kwargs.values()]) else ''
-                signature += f'  {name_str}{name_space} : {type_str}{type_space} {required} # {self.brief(kwarg)}\n'
+            def if_required(arg: Kwarg) -> int:
+                if arg.required:
+                    return len(' [required]')
+                return 0
+            max_name_len = max(len(x.name) + if_required(x) for x in all_kwargs)
+
+            for kwarg in self.sorted_and_filtered(all_kwargs):
+                extra_len = len(' [required]') if kwarg.required else 0
+                type_str, name_str, name_space = prepare(kwarg, extra_len=extra_len)
+                required = ' <i>[required]</i>' if kwarg.required else ''
+                signature += f'  # {self.code_brief(kwarg)}\n  {name_str}{name_space}{required} : {type_str},\n'
 
             return signature + ')'
 

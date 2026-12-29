@@ -84,7 +84,8 @@ kwargs:
     description: Convert bool values to yes and no
   section:
     type: str
-    description: The section to put this summary information under.  If the
+    description: |
+      The section to put this summary information under.  If the
       section keyword argument is omitted, key/value pairs are implicitly
       grouped into a section with no title.
   list_sep:
