@@ -1099,6 +1099,17 @@ class BuildTargetHolder(ObjectHolder[_BuildTarget]):
             self.interpreter.backend.get_target_dir(self._target_object),
             self._target_object.vala_gir)
 
+    @FeatureNew('swift_header', '1.14.0')
+    @TypedArgs('BuildTarget.swift_header')
+    @InterpreterObject.method('swift_header')
+    def swift_header_method(self, args: T.List[TYPE_var], kwargs: TYPE_kwargs) -> mesonlib.File:
+        if self._target_object.swift_header is None:
+            raise mesonlib.MesonException("Attempted to get a Swift header from a target that doesn't generate one")
+
+        return mesonlib.File.from_built_file(
+            self.interpreter.backend.get_target_private_dir(self._target_object),
+            self._target_object.swift_header)
+
 
 class ExecutableHolder(BuildTargetHolder[build.Executable]):
     pass
