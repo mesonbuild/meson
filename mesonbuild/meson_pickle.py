@@ -17,7 +17,7 @@ are saved through persistent IDs; these are tuples where the first item is its k
 """
 
 from __future__ import annotations
-
+import sys
 import contextlib
 import pickle
 import typing as T
@@ -51,10 +51,11 @@ class MesonPickler(pickle.Pickler):
     The Environment is rejected, because it would be saved without its CoreData.
     """
 
-    def __new__(cls, file: T.IO[bytes], *args: T.Any, **kwargs: T.Any) -> MesonPickler:
-        # PyPy's Pickler.__new__ dislikes having any extra arguments added to __init__,
-        # so drop them here.
-        return super().__new__(cls, file)  # type: ignore[call-arg]
+    if sys.implementation.name == 'pypy' and sys.pypy_version_info >= (7, 3, 22):
+        def __new__(cls, file: T.IO[bytes], *args: T.Any, **kwargs: T.Any) -> MesonPickler:
+            # PyPy's Pickler.__new__ dislikes having any extra arguments added to __init__,
+            # so drop them here.
+            return super().__new__(cls, file)  # type: ignore[call-arg]
 
     def persistent_id(self, obj: object) -> T.Optional[T.Tuple[T.Any, ...]]:
         from .environment import Environment
