@@ -100,7 +100,9 @@ class SnippetsModule(NewExtensionModule):
             #  define {api} {api}_IMPORT extern
             #endif
             ''')
-        header_path = Path(state.environment.get_build_dir(), state.current_build_dir, header_name)
+        header_dir = Path(state.environment.get_build_dir(), state.current_build_dir)
+        header_dir.mkdir(parents=True, exist_ok=True)
+        header_path = header_dir / header_name
         header_path.write_text(content, encoding='utf-8')
         return mesonlib.File.from_built_file(state.current_build_dir, header_name)
 
