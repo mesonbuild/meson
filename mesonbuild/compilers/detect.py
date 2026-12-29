@@ -324,6 +324,28 @@ def compute_clang_cl_tool_name(exelist: T.List[str], tool: str) -> T.Optional[st
     return None
 
 
+def _msvc_link_driver(env: 'Environment', compiler: T.List[str], lang: str,
+                      for_machine: MachineChoice, drivers: T.AbstractSet[str]
+                      ) -> T.Optional[T.List[str]]:
+    """The MSVC-style driver (clang-cl, icx) that runs the link step, if any.
+
+    That is the case when <lang>_ld names the compiler itself or one of
+    ``drivers`` (e.g. cpp_ld=icx with icx-cl); it is needed for link-time
+    features such as -fsycl or sanitizer runtimes.
+    """
+    value = env.lookup_binary_entry(for_machine, lang + '_ld')
+    if value is None:
+        return None
+
+    def name(path: str) -> str:
+        return os.path.splitext(os.path.basename(path))[0].lower()
+    if name(value[0]) == name(compiler[0]):
+        return compiler
+    if name(value[0]) in drivers:
+        return value
+    return None
+
+
 def _detect_c_or_cpp_compiler(env: 'Environment', lang: str, for_machine: MachineChoice, *, override_compilers: T.Optional[T.List[T.List[str]]] = None) -> Compiler:
     """Shared implementation for finding the C or C++ compiler to use.
 
@@ -511,12 +533,18 @@ def _detect_c_or_cpp_compiler(env: 'Environment', lang: str, for_machine: Machin
             else:
                 target = 'unknown target'
             cls = c.ClangClCCompiler if lang == 'c' else cpp.ClangClCPPCompiler
-            # Prefer a target-prefixed lld-link matching a target-prefixed
-            # clang-cl driver (e.g. nixpkgs), falling back to plain lld-link.
-            lld = compute_clang_cl_tool_name(compiler, 'lld-link')
-            if lld is None or not shutil.which(lld):
-                lld = 'lld-link'
-            linker = guess_win_linker(env, [lld], cls, version, for_machine)
+            driver = _msvc_link_driver(env, compiler, lang, for_machine, {'clang-cl'})
+            if driver is not None:
+                linker = guess_win_linker(env, driver, cls, version, for_machine,
+                                          invoked_directly=False)
+            else:
+                # Prefer a target-prefixed lld-link matching a target-prefixed
+                # clang-cl driver (e.g. nixpkgs), falling back to plain lld-link.
+                lld = compute_clang_cl_tool_name(compiler, 'lld-link')
+                if lld is None or not shutil.which(lld):
+                    lld = 'lld-link'
+                linker = guess_win_linker(env, [lld], cls, version, for_machine,
+                                          wrap_linker_args=False)
             return cls(
                 compiler, version, for_machine, env, target,
                 linker=linker)
@@ -579,9 +607,13 @@ def _detect_c_or_cpp_compiler(env: 'Environment', lang: str, for_machine: Machin
             target = 'x86' if 'IA-32' in err else 'x86_64'
             cls = c.IntelLLVMClCCompiler if lang == 'c' else cpp.IntelLLVMClCPPCompiler
             env.add_lang_args(cls.language, cls, for_machine)
-            linker = linker = guess_win_linker(
-                    env, ['link'], cls, version,
-                    for_machine)
+            driver = _msvc_link_driver(env, compiler, lang, for_machine, {'icx', 'icx-cl'})
+            if driver is not None:
+                linker = guess_win_linker(env, driver, cls, version, for_machine,
+                                          invoked_directly=False)
+            else:
+                linker = guess_win_linker(env, ['link'], cls, version, for_machine,
+                                          wrap_linker_args=False)
             return cls(
                 compiler, version, for_machine, env, target,
                 linker=linker)

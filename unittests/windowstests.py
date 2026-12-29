@@ -316,6 +316,29 @@ class WindowsTests(BasePlatformTests):
             raise SkipTest('GCC cannot be used with link compatible linkers.')
         self._check_ld('link', 'c', 'link')
 
+    def test_link_environment_variable_compiler_driver(self):
+        '''
+        MSVC-style clang drivers (clang-cl, icx) run the link step themselves
+        when <lang>_ld names the compiler; any other <lang>_ld is invoked
+        directly.
+        '''
+        # The default case must not see a CC_LD from the calling environment
+        with mock.patch.dict(os.environ):
+            os.environ.pop('CC_LD', None)
+            cc = detect_c_compiler(get_fake_env(), MachineChoice.HOST)
+        if cc.get_id() not in {'clang-cl', 'intel-llvm-cl'}:
+            raise SkipTest('Only clang-cl and icx can drive the link step.')
+        self.assertFalse(cc.linker.invoked_by_compiler())
+
+        for value, driver in [(cc.get_exelist()[0], True), ('link', False)]:
+            with self.subTest(c_ld=value), mock.patch.dict(os.environ, {'CC_LD': value}):
+                comp = detect_c_compiler(get_fake_env(), MachineChoice.HOST)
+                self.assertEqual(comp.linker.invoked_by_compiler(), driver)
+                if driver:
+                    self.assertEqual(comp.linker.get_exelist(), comp.get_exelist())
+                else:
+                    self.assertEqual(comp.linker.id, 'link')
+
     def test_link_environment_variable_optlink(self):
         env = get_fake_env()
         comp = detect_c_compiler(env, MachineChoice.HOST)

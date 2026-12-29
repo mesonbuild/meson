@@ -54,8 +54,15 @@ def guess_win_linker(env: 'Environment', compiler: T.List[str], comp_class: T.Ty
     else:
         check_args = comp_class.LINKER_OPTION_STYLE.wrap(['/logo', '--version'])
 
-    check_args += T.cast('T.List[str]', env.coredata.optstore.get_value_for(
+    link_args = T.cast('T.List[str]', env.coredata.optstore.get_value_for(
         OptionKey(f'{comp_class.language}_link_args', machine=for_machine)))
+    if not invoked_directly and wrap_linker_args:
+        from ..compilers.mixins.visualstudio import VisualStudioLikeCompiler
+        if issubclass(comp_class, VisualStudioLikeCompiler) and comp_class.LINKER_OPTION_STYLE is not None:
+            # The driver (clang-cl, icx) links: convert the arguments as when
+            # building, so that e.g. /LIBPATH: reaches the linker
+            link_args = comp_class._driver_unix_args_to_native(link_args)
+    check_args += link_args
 
     override: T.List[str] = []
     value = env.lookup_binary_entry(for_machine, comp_class.language + '_ld')
