@@ -195,8 +195,13 @@ here is:
 - llvm-config
 - pcap-config
 - pkg-config
+- python
 - sdl2-config
 - wx-config (or wx-3.0-config or wx-config-gtk)
+
+Setting `python` overrides the Python interpreter used by the
+[Python module](Python-module.md); see
+[`find_installation()`](Python-module.md#find_installation) for details.
 
 ### Paths and Directories
 
