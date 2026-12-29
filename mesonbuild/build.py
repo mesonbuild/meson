@@ -2721,7 +2721,7 @@ class SharedLibrary(BuildTarget, LibTargetProto):
         # Visual Studio module-definitions file
         self.process_vs_module_defs_kw(kwargs)
 
-        # OS/2 uses a 8.3 name for a DLL
+        # OS/2 uses an 8.3 name for a DLL
         self.shortname = kwargs.get('shortname')
 
         # The import library this target will generate

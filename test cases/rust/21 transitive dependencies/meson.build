@@ -17,7 +17,7 @@ main = executable('main-with-staticlib', 'main-with-staticlib.rs',
 
 # Since foo-rs is a static library, its dependencies are normally added to
 # footest link command. However, since pm is a proc-macro, footest should not
-# link with it. In native build this is an harmless overlinking, but in cross
+# link with it. In native build this is a harmless overlinking, but in cross
 # building foo and pm are for different arch and it would fail to link.
 rust = import('rust')
 pm = rust.proc_macro('pm', 'proc.rs')

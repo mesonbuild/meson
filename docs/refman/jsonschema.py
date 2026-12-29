@@ -87,5 +87,5 @@ if T.TYPE_CHECKING:
         version_minor:   int # VERSION_MAJOR and VERSION_MINOR
         meson_version:   str
         functions:       T.Dict[str, Function]  # A mapping of <name> to a `Function` object for *all* Meson functions
-        objects:         T.Dict[str, Object]    # A mapping of <name> to a `Object`   object for *all* Meson objects (including modules, elementary, etc.)
+        objects:         T.Dict[str, Object]    # A mapping of <name> to an `Object`  object for *all* Meson objects (including modules, elementary, etc.)
         objects_by_type: ObjectsByType

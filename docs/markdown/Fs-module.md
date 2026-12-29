@@ -42,7 +42,7 @@ that name exists on the file system.
 
 ### is_file
 
-Takes a single string argument and returns true if an file with that
+Takes a single string argument and returns true if a file with that
 name exists on the file system.
 
 ### is_symlink

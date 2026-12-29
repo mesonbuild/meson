@@ -45,7 +45,7 @@ The Microchip XC32 compiler is now supported.
 Meson now supports OS/2 system. Especially, `shortname` kwarg and
 `os2_emxomf` builtin option are introduced.
 
-`shortname` is used to specify a short DLL name fitting to a 8.3 rule.
+`shortname` is used to specify a short DLL name fitting to an 8.3 rule.
 
 ```meson
 lib = library('foo_library',
@@ -140,7 +140,7 @@ A new module wrapping some common code generators has been added. Currently it s
 
 ## Methods from compiler object now accept strings for include_directories
 
-The various [[@compiler]] methods with a `include_directories` keyword argument
+The various [[@compiler]] methods with an `include_directories` keyword argument
 now accept strings or array of strings, in addition to [[@inc]] objects
 generated from [[include_directories]] function, as it was already the case for
 [[build_target]] family of functions.

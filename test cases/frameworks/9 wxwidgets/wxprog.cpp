@@ -44,7 +44,7 @@ void MyFrame::OnHello(wxCommandEvent& event) {
 #if 0
 wxIMPLEMENT_APP(MyApp);
 #else
-// Don't open a window because this is an unit test and needs to
+// Don't open a window because this is a unit test and needs to
 // run headless.
 int main(int, char **) {
     wxString name("Some app");

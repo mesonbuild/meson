@@ -5,7 +5,7 @@ short-description: Setting up cross-compilation
 # Cross compilation
 
 Meson has full support for cross compilation through the use of
-a cross build definition file.  An minimal example of one such
+a cross build definition file.  A minimal example of one such
 file `x86_64-w64-mingw32.txt` for a GCC/MinGW cross compiler
 targeting 64-bit Windows could be:
 
@@ -256,7 +256,7 @@ endian systems. Big endian and little endian mips are both just
 `mips`, with the `endian` field set appropriately.
 
 The second value is `cpu` which is a more specific subtype for the
-CPU. Typical values for a `x86` CPU family might include `i386` or
+CPU. Typical values for an `x86` CPU family might include `i386` or
 `i586` and for `arm` family `armv5` or `armv7hl`. Note that CPU type
 strings are very system dependent. You might get a different value if
 you check its value on the same machine but with different operating

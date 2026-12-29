@@ -127,7 +127,7 @@ def get_current_version(wrapfile: str) -> T.Tuple[str, str, str, str, T.Optional
     try:
         patch_url = wrap_data['patch_url']
     except KeyError:
-        # We assume a wrap without a patch_url is probably just an pointer to upstream's
+        # We assume a wrap without a patch_url is probably just a pointer to upstream's
         # build files. The version should be in the tarball filename, even if it isn't
         # purely guaranteed. The wrapdb revision should be 1 because it just needs uploading once.
         branch = mesonlib.search_version(wrap_data['source_filename'])
