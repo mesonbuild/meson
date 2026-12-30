@@ -9,7 +9,7 @@ import typing as T
 import subprocess
 
 from .run_tool import run_tool_on_targets, run_with_buffered_output
-from .. import build, mlog
+from .. import environment, mlog
 from ..mesonlib import MachineChoice, PerMachine, unwrap
 from ..tooldetect import detect_ninja
 
@@ -17,12 +17,12 @@ if T.TYPE_CHECKING:
     from ..compilers.rust import RustCompiler
 
 class ClippyDriver:
-    def __init__(self, build: build.Build, tempdir: str, args: list[str]):
+    def __init__(self, env: environment.Environment, tempdir: str, args: list[str]):
         self.tools: PerMachine[T.List[str]] = PerMachine([], [])
         self.warned: T.DefaultDict[str, bool] = defaultdict(lambda: False)
         self.tempdir = tempdir
         for machine in MachineChoice:
-            compilers = build.environment.coredata.compilers[machine]
+            compilers = env.coredata.compilers[machine]
             if 'rust' in compilers:
                 compiler = T.cast('RustCompiler', compilers['rust'])
                 self.tools[machine] = compiler.get_rust_tool('clippy-driver')
@@ -75,7 +75,7 @@ class ClippyDriver:
 
 def run(args: T.List[str]) -> int:
     os.chdir(args[0])
-    build_data = build.load(os.getcwd())
+    env = environment.load(os.getcwd())
 
     # Build as much of the project as possible, or else
     # we get errors about missing libraries in the build directory and
@@ -83,4 +83,4 @@ def run(args: T.List[str]) -> int:
     subprocess.run(unwrap(detect_ninja()) + ['clippy-json-prereq', '-k0'])
 
     with tempfile.TemporaryDirectory() as d:
-        return run_tool_on_targets(ClippyDriver(build_data, d, args[1:]))
+        return run_tool_on_targets(ClippyDriver(env, d, args[1:]))

@@ -1991,6 +1991,12 @@ class Vs2010Backend(backends.Backend):
         ET.SubElement(root, 'ImportGroup', Label='ExtensionTargets')
         self._prettyprint_vcxproj_xml(ET.ElementTree(root), ofname)
 
+    def serialize_data(self) -> None:
+        if self.gen_lite:
+            # data is serialized by the individual ninja projects
+            return
+        super().serialize_data()
+
     def gen_testproj(self) -> None:
         project_name = 'RUN_TESTS'
         ofname = os.path.join(self.environment.get_build_dir(), f'{project_name}.vcxproj')
@@ -2038,7 +2044,6 @@ class Vs2010Backend(backends.Backend):
                 test_command += ['--no-stdsplit']
             if self.environment.coredata.optstore.get_value_for(OptionKey('errorlogs')):
                 test_command += ['--print-errorlogs']
-            self.serialize_tests()
             self.add_custom_build(root, 'run_tests', '"%s"' % ('" "'.join(test_command)))
 
         ET.SubElement(root, 'Import', Project=r'$(VCTargetsPath)\Microsoft.Cpp.targets')
@@ -2070,8 +2075,6 @@ class Vs2010Backend(backends.Backend):
                 #Need to set the 'ExecutablePath' element for the NMake... commands to be able to execute
                 ET.SubElement(prop_group, 'ExecutablePath').text = exe_search_paths
         else:
-            self.create_install_data_files()
-
             (root, type_config) = self.create_basic_project(project_name,
                                                             temp_dir='install-temp',
                                                             guid=guid)

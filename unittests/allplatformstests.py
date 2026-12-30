@@ -3500,8 +3500,8 @@ class AllPlatformTests(BasePlatformTests):
         shutil.move(oldbuilddir, self.builddir)
         out = self.init(testdir, extra_args=['--reconfigure'])
         self.assertIn('opt1 val1', out)
-        b = mesonbuild.build.load(self.builddir)
-        self.assertEqual(b.environment.get_build_dir(), self.builddir)
+        env = mesonbuild.environment.load(self.builddir)
+        self.assertEqual(env.get_build_dir(), self.builddir)
 
     def test_reconfigure(self):
         testdir = os.path.join(self.unit_test_dir, '47 reconfigure')
@@ -5693,6 +5693,17 @@ class AllPlatformTests(BasePlatformTests):
             # holds on to the git files so cleaning up the dir
             # fails sometimes.
             pass
+
+    @skip_if_not_language('rust')
+    @skipIfNoExecutable('rustdoc')
+    def test_rustdoc_subproject(self) -> None:
+        if self.backend is not Backend.ninja:
+            raise SkipTest('Rust is only supported with ninja currently')
+        testdir = os.path.join(self.rust_test_dir, '46 cargo excluded subproject')
+        self.init(testdir)
+        self.build('rustdoc')
+        self.assertTrue(os.path.isdir(os.path.join(self.builddir, 'doc', 'toplevel')))
+        self.assertTrue(os.path.isdir(os.path.join(self.builddir, 'doc', 'mylib')))
 
     @skip_if_not_language('rust')
     @skipIfNoExecutable('clippy-driver')

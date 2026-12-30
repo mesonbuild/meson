@@ -62,12 +62,12 @@ def get_genvs_default_buildtype_list() -> list[str]:
     return options.buildtypelist[1:-2]
 
 
-class MesonVersionMismatchException(meson_pickle.PickleLoadException):
+class MesonVersionMismatchException(MesonException):
     '''Build directory generated with Meson version is incompatible with current version'''
-    def __init__(self, old_version: str, current_version: str, suggest_reconfigure: bool = False) -> None:
+    def __init__(self, old_version: str, current_version: str, extra_msg: str = '') -> None:
         super().__init__(f'Build directory has been generated with Meson version {old_version}, '
-                         f'which is incompatible with the current version {current_version}.',
-                         suggest_reconfigure)
+                         f'which is incompatible with the current version {current_version}.'
+                         + extra_msg)
         self.old_version = old_version
         self.current_version = current_version
 
@@ -242,6 +242,12 @@ class CoreData:
         # required to be stored and reloaded with the coredata, as we don't
         # want to overwrite options for such subprojects.
         self.initialized_subprojects: T.Set[str] = set()
+
+        # Modules imported by the project and its subprojects.  Unlike the rest
+        # of the CoreData, this is not preserved across reconfigurations:
+        # the interpreter clears it when it evaluates the top-level project().
+        # It is used by mconf to hide the options of modules that are not used.
+        self.modules: T.Set[str] = set()
 
         # For host == build configurations these caches should be the same.
         self.deps: PerMachine[DependencyCache] = PerMachineDefaultable.default(

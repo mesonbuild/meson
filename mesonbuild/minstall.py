@@ -14,7 +14,7 @@ import subprocess
 import sys
 import typing as T
 
-from . import build, tooldetect
+from . import environment, tooldetect
 from . import meson_pickle
 from .backend.backends import InstallData
 from .mesonlib import (InstallScriptFailure, MesonException, Popen_safe, RealPathAction,
@@ -884,10 +884,10 @@ def run(opts: 'ArgumentType') -> int:
     if not os.path.exists(os.path.join(opts.wd, datafilename)):
         sys.exit('Install data not found. Run this command in build directory root.')
     if not opts.no_rebuild:
-        b = build.load(opts.wd)
-        need_vsenv = T.cast('bool', b.environment.coredata.optstore.get_value_for(OptionKey('vsenv')))
+        env = environment.load(opts.wd)
+        need_vsenv = T.cast('bool', env.coredata.optstore.get_value_for(OptionKey('vsenv')))
         setup_vsenv(need_vsenv)
-        backend = T.cast('str', b.environment.coredata.optstore.get_value_for(OptionKey('backend')))
+        backend = T.cast('str', env.coredata.optstore.get_value_for(OptionKey('backend')))
         if not rebuild_all(opts.wd, backend):
             sys.exit(-1)
     os.chdir(opts.wd)

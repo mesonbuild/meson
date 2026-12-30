@@ -9,12 +9,14 @@ import itertools
 import typing as T
 
 from pathlib import Path
-from . import build, minstall
+from . import environment, meson_pickle, minstall
 from .mesonlib import (EnvironmentVariables, MesonException, join_args, is_windows, setup_vsenv,
-                       get_wine_shortpath, MachineChoice, relpath, is_osx)
+                       get_wine_shortpath, MachineChoice, relpath, is_osx, load_introspection)
 from .options import OptionKey
 from . import mlog
 
+
+from .backend.backends import DevenvData
 
 if T.TYPE_CHECKING:
     from .backend.backends import InstallData
@@ -59,12 +61,13 @@ def reduce_winepath(env: T.Dict[str, str]) -> None:
     env['WINEPATH'] = get_wine_shortpath([winecmd], winepath.split(';'))
     mlog.log('Meson detected wine and has set WINEPATH accordingly')
 
-def get_env(b: build.Build, dump_fmt: T.Optional[str]) -> T.Tuple[T.Dict[str, str], T.Set[str]]:
+def get_env(meson_env: environment.Environment, project_name: str, devenv: T.List[EnvironmentVariables],
+            dump_fmt: T.Optional[str]) -> T.Tuple[T.Dict[str, str], T.Set[str]]:
     extra_env = EnvironmentVariables()
     extra_env.set('MESON_DEVENV', ['1'])
-    extra_env.set('MESON_PROJECT_NAME', [b.project_name])
+    extra_env.set('MESON_PROJECT_NAME', [project_name])
 
-    sysroot = b.environment.properties[MachineChoice.HOST].get_sys_root()
+    sysroot = meson_env.properties[MachineChoice.HOST].get_sys_root()
     if sysroot:
         extra_env.set('QEMU_LD_PREFIX', [sysroot])
 
@@ -83,7 +86,7 @@ def get_env(b: build.Build, dump_fmt: T.Optional[str]) -> T.Tuple[T.Dict[str, st
 
     default_fmt = '${0}' if dump_fmt in {'sh', 'export'} else None
     varnames = set()
-    for i in itertools.chain(b.devenv, {extra_env}):
+    for i in itertools.chain(devenv, {extra_env}):
         env = i.get_env(env, default_fmt)
         varnames |= i.get_names()
 
@@ -91,15 +94,15 @@ def get_env(b: build.Build, dump_fmt: T.Optional[str]) -> T.Tuple[T.Dict[str, st
 
     return env, varnames
 
-def bash_completion_files(b: build.Build, install_data: 'InstallData') -> T.List[str]:
+def bash_completion_files(meson_env: environment.Environment, install_data: 'InstallData') -> T.List[str]:
     from .dependencies.pkgconfig import PkgConfigDependency
     result: list[str] = []
-    dep = PkgConfigDependency('bash-completion', b.environment,
+    dep = PkgConfigDependency('bash-completion', meson_env,
                               {'required': False, 'silent': True, 'version': ['>=2.10'], 'native': MachineChoice.HOST})
     if dep.found():
-        prefix = b.environment.coredata.optstore.get_value_for(OptionKey('prefix'))
+        prefix = meson_env.coredata.optstore.get_value_for(OptionKey('prefix'))
         assert isinstance(prefix, str), 'for mypy'
-        datadir = b.environment.coredata.optstore.get_value_for(OptionKey('datadir'))
+        datadir = meson_env.coredata.optstore.get_value_for(OptionKey('datadir'))
         assert isinstance(datadir, str), 'for mypy'
         datadir_abs = os.path.join(prefix, datadir)
         completionsdir = dep.get_variable(pkgconfig='completionsdir', pkgconfig_define=(('datadir', datadir_abs),))
@@ -178,16 +181,18 @@ def dump(devenv: T.Dict[str, str], varnames: T.Set[str], dump_format: T.Optional
 
 def run(options: argparse.Namespace) -> int:
     privatedir = Path(options.builddir) / 'meson-private'
-    buildfile = privatedir / 'build.dat'
-    if not buildfile.is_file():
+    devenv_file = privatedir / 'devenv.dat'
+    if not devenv_file.is_file():
         raise MesonException(f'Directory {options.builddir!r} does not seem to be a Meson build directory.')
-    b = build.load(options.builddir)
+    meson_env = environment.load(options.builddir)
+    devenv_data = meson_pickle.load(str(devenv_file), 'Devenv data', DevenvData)
+    project_name = load_introspection(options.builddir, 'projectinfo')['descriptive_name']
     workdir = options.workdir or options.builddir
 
-    need_vsenv = T.cast('bool', b.environment.coredata.optstore.get_value_for(OptionKey('vsenv')))
+    need_vsenv = T.cast('bool', meson_env.coredata.optstore.get_value_for(OptionKey('vsenv')))
     setup_vsenv(need_vsenv) # Call it before get_env to get vsenv vars as well
     dump_fmt = options.dump_format if options.dump else None
-    devenv, varnames = get_env(b, dump_fmt)
+    devenv, varnames = get_env(meson_env, project_name, devenv_data.devenv, dump_fmt)
     if options.dump:
         if options.devcmd:
             raise MesonException('--dump option does not allow running other command.')
@@ -198,9 +203,9 @@ def run(options: argparse.Namespace) -> int:
                 dump(devenv, varnames, dump_fmt, output)
         return 0
 
-    if b.environment.need_exe_wrapper():
+    if meson_env.need_exe_wrapper():
         m = 'An executable wrapper could be required'
-        exe_wrapper = b.environment.get_exe_wrapper()
+        exe_wrapper = meson_env.get_exe_wrapper()
         if exe_wrapper:
             cmd = ' '.join(exe_wrapper.get_command())
             m += f': {cmd}'
@@ -211,7 +216,7 @@ def run(options: argparse.Namespace) -> int:
 
     args = options.devcmd
     if not args:
-        prompt_prefix = f'[{b.project_name}]'
+        prompt_prefix = f'[{project_name}]'
         if os.environ.get("MESON_DISABLE_PS1_OVERRIDE"):
             prompt_prefix = None
         shell_env = os.environ.get("SHELL")
@@ -238,7 +243,7 @@ def run(options: argparse.Namespace) -> int:
             tmprc.write('[ -e ~/.bashrc ] && . ~/.bashrc\n')
             if prompt_prefix:
                 tmprc.write(f'export PS1="{prompt_prefix} $PS1"\n')
-            for f in bash_completion_files(b, install_data):
+            for f in bash_completion_files(meson_env, install_data):
                 tmprc.write(f'. "{f}"\n')
             tmprc.flush()
             args.append("--rcfile")
