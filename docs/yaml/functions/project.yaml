@@ -22,7 +22,7 @@ description: |
   *(since 0.56.0)* The build machine compilers for the specified
   languages are not required.
 
-  Supported values for languages are `c`, `cpp` (for `C++`), `cuda`,
+  Supported values for languages are `c`, `cpp` (for `C++`), `cuda`, `hip`,
   `cython`, `d`, `objc`, `objcpp`, `fortran`, `java`, `cs` (for `C#`),
   `swift`, `nasm`, `masm`, `linearasm`, `vala` and `rust`.
 
