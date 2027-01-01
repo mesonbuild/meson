@@ -305,7 +305,7 @@ class CompilerArgs(T.MutableSequence[str]):
             else:
                 self.post.append(arg)
         self.pre.extendleft(tmp_pre)
-        #pre and post is going to be merged later before a iter call
+        #pre and post is going to be merged later before an iter call
         return self
 
     def __radd__(self, args: T.Iterable[str]) -> 'CompilerArgs':

@@ -367,7 +367,7 @@ This allows us to deprecate `gnuXX` values from the MSVC compiler. That means
 that `default_options: 'c_std=gnu11'` will now print a warning with MSVC
 but fallback to `c11`. No warning is printed if at least one
 of the values is valid, i.e. `default_options: 'c_std=gnu11,c11'`.
-In the future that deprecation warning will become an hard error because
+In the future that deprecation warning will become a hard error because
 `c_std=gnu11` should mean GNU is required, for projects that cannot be
 built with MSVC for example.
 

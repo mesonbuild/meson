@@ -345,7 +345,7 @@ meson test -C builddir specific_test_1 specific_test_2
 
 {{ wrap_usage.inc }}
 
-An utility to manage WrapDB dependencies.
+A utility to manage WrapDB dependencies.
 
 {{ wrap_arguments.inc }}
 

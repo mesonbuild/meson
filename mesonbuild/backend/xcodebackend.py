@@ -277,7 +277,7 @@ class XCodeBackend(backends.Backend):
         self.set_arch()
         self.xcodeversion, self.objversion = autodetect_xcode_version()
         # In Xcode files are not accessed via their file names, but rather every one of them
-        # gets an unique id. More precisely they get one unique id per target they are used
+        # gets a unique id. More precisely they get one unique id per target they are used
         # in. If you generate only one id per file and use them, compilation will work but the
         # UI will only show the file in one target but not the others. Thus they key is
         # a tuple containing the target and filename.

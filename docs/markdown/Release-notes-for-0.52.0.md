@@ -187,7 +187,7 @@ libraries behave correctly, and report any regression.
 
 ## Added `include_type` kwarg to `dependency`
 
-The `dependency()` function now has a `include_type` kwarg. It can take the
+The `dependency()` function now has an `include_type` kwarg. It can take the
 values `'preserve'`, `'system'` and `'non-system'`. If it is set to `'system'`,
 all include directories of the dependency are marked as system dependencies.
 

@@ -215,7 +215,7 @@ it is a first invocation or not.
 
 ## Allow custom install scripts to run with `--dry-run` option
 
-An new `dry_run` keyword is added to `meson.add_install_script()`
+A new `dry_run` keyword is added to `meson.add_install_script()`
 to allow a custom install script to run when meson is invoked
 with `meson install --dry-run`. 
 

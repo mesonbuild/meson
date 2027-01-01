@@ -19,7 +19,7 @@ When `moc`-ing sources, the `moc` tool does not know about any
 preprocessor macros. The generated code might not match the input
 files when the linking with the moc input sources happens.
 
-This amendment allows to specify a a list of additional arguments
+This amendment allows to specify a list of additional arguments
 passed to the `moc` tool. They are called `moc_extra_arguments`.
 
 
@@ -95,7 +95,7 @@ argument to a function call, logical operations etc, it will cause the
 operation to not be evaluated. Instead the return value of said
 operation will also be the disabler object.
 
-For example if you have an setup like this:
+For example if you have a setup like this:
 
 ```meson
 dep = dependency('foo')

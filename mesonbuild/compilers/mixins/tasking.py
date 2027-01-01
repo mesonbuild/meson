@@ -121,7 +121,7 @@ class TaskingCompiler(Compiler):
         if use_lto or (isinstance(target, StaticLibrary) and target.prelink):
             if not source.rsplit('.', 1)[1] in lang_suffixes['c']:
                 if isinstance(target, StaticLibrary) and not target.prelink:
-                    raise EnvironmentException('Tried using MIL linking for a static library with a assembly file. This can only be done if the static library is prelinked or disable \'b_lto\'.')
+                    raise EnvironmentException('Tried using MIL linking for a static library with an assembly file. This can only be done if the static library is prelinked or disable \'b_lto\'.')
             else:
                 return 'mil'
         return super().get_object_suffix(target, source)

@@ -284,7 +284,7 @@ class LLVMDependencyConfigTool(ConfigToolDependency):
             # If llvm is configured with LLVM_BUILD_LLVM_DYLIB but not with
             # LLVM_LINK_LLVM_DYLIB and not LLVM_BUILD_SHARED_LIBS (which
             # upstream doesn't recommend using), then llvm-config will lie to
-            # you about how to do shared-linking. It wants to link to a a bunch
+            # you about how to do shared-linking. It wants to link to a bunch
             # of individual shared libs (which don't exist because llvm wasn't
             # built with LLVM_BUILD_SHARED_LIBS.
             #

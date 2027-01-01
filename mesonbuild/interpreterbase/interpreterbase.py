@@ -76,7 +76,7 @@ class InterpreterBase:
         self.source_root = source_root
         self.funcs: FunctionType = {}
         self.builtin: T.Dict[str, InterpreterObject] = {}
-        # Holder maps store a mapping from an HoldableObject to a class ObjectHolder
+        # Holder maps store a mapping from a HoldableObject to a class ObjectHolder
         self.holder_map: HolderMapType = {}
         self.bound_holder_map: HolderMapType = {}
         self.build_def_files: mesonlib.OrderedSet[str] = mesonlib.OrderedSet()
@@ -94,7 +94,7 @@ class InterpreterBase:
         self.current_node = mparser.BaseNode(-1, -1, 'sentinel')
         # This is set to `version_string` when this statement is evaluated:
         # meson.version().compare_version(version_string)
-        # If it was part of a if-clause, it is used to temporally override the
+        # If it was part of an if-clause, it is used to temporally override the
         # current meson version target within that if-block.
         self.tmp_meson_version: T.Optional[mesonlib.Range[mesonlib.Version]] = None
 

@@ -86,7 +86,7 @@ class FailureTests(BasePlatformTests):
                           override_envvars: T.Optional[T.MutableMapping[str, str]] = None) -> None:
         '''
         Assert that running meson configure on the specified @contents raises
-        a error message matching regex @match.
+        an error message matching regex @match.
         '''
         if langs is None:
             langs = []

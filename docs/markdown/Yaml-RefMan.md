@@ -88,7 +88,7 @@ The name of the YAML files themselves are ignored (with the exception of
 `module.yaml`) and carry no specific meaning. However, it is recommended to name
 the YAML files after the `name` entry of the object.
 
-All objects and functions whose name starts with a `_` are marked as private and
+All objects and functions whose name starts with an `_` are marked as private and
 are *not* exported in the final documents. The primary purpose of these files
 is to make inheriting functions and arguments easier.
 

@@ -169,7 +169,7 @@ executable(..., link_language : 'fortran')
 
 A specific case this option fixes is where for example the main
 program is Fortran that calls C and/or C++ code. The automatic
-language detection of Meson prioritizes C/C++, and so an compile-time
+language detection of Meson prioritizes C/C++, and so a compile-time
 error results like `undefined reference to main`, because the linker
 is C or C++ instead of Fortran, which is fixed by this per-target
 override.

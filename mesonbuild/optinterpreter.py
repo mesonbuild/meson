@@ -129,7 +129,7 @@ class OptionInterpreter:
                 res = self.reduce_single(value)
                 if not isinstance(res, bool):
                     raise OptionException.from_node(
-                        'Token after "not" is not a a boolean', node=self.current_node)
+                        'Token after "not" is not a boolean', node=self.current_node)
                 FeatureNew.single_use('negation ("not") in meson_options.txt', '0.54.1', self.subproject)
                 return not res
             case mparser.ArithmeticNode(operation=op, left=left, right=right):

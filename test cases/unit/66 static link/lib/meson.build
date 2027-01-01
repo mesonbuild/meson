@@ -17,7 +17,7 @@ libfunc4 = static_library('func4', 'func4.c',
   link_with : libfunc3,
   install : true)
 
-# Same as above, but also generate an pkg-config file. Use both_libraries() to
+# Same as above, but also generate a pkg-config file. Use both_libraries() to
 # make sure a complete .pc file gets generated. libfunc5 should not be mentioned
 # into the .pc file because it's not installed.
 libfunc5 = static_library('func5', 'func5.c',

@@ -73,10 +73,10 @@ class Builder:
         return mparser.ArrayNode(self._symbol('['), args, self._symbol(']'))
 
     def dict(self, value: T.Dict[mparser.BaseNode, mparser.BaseNode]) -> mparser.DictNode:
-        """Build an Dictionary Node
+        """Build a Dictionary Node
 
         :param value: A dict of nodes to insert into the dictionary
-        :return: An DictNode built from the arguments
+        :return: A DictNode built from the arguments
         """
         args = mparser.ArgumentNode(self._token('dict', 'unused'))
         for key, val in value.items():
@@ -84,7 +84,7 @@ class Builder:
         return mparser.DictNode(self._symbol('{'), args, self._symbol('}'))
 
     def identifier(self, value: str) -> mparser.IdNode:
-        """Build A IdNode
+        """Build an IdNode
 
         :param value: the value of the boolean
         :return: A BooleanNode
@@ -156,7 +156,7 @@ class Builder:
         return mparser.ComparisonNode('in', lhs, self._symbol('in'), rhs)
 
     def not_in(self, lhs: mparser.BaseNode, rhs: mparser.BaseNode) -> mparser.ComparisonNode:
-        """Create an "not in" operation
+        """Create a "not in" operation
 
         :param lhs: The left hand side of the "not in"
         :param rhs: the right hand side of the "not in"
@@ -214,7 +214,7 @@ class Builder:
         return mparser.PlusAssignmentNode(self.identifier(varname), self._symbol('+='), value)
 
     def if_(self, condition: mparser.BaseNode, block: mparser.CodeBlockNode) -> mparser.IfClauseNode:
-        """Create a "if" block
+        """Create an "if" block
 
         :param condition: The condition
         :param block: Lines inside the condition
