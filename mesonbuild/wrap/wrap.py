@@ -219,6 +219,10 @@ class PackageDefinition:
         self.redirected: bool = False
         self.filesdir = os.path.join(self.subprojects_dir, 'packagefiles')
         self.directory = self.values.get('directory', self.name)
+        if self.directory.strip() == '':
+            raise WrapException('Directory name must not be empty.')
+        if self.directory.startswith('.'):
+            raise WrapException('Directory name must not start with a dot.')
         if os.path.dirname(self.directory):
             raise WrapException('Directory key must be a name and not a path')
         if 'diff_files' in self.values:
