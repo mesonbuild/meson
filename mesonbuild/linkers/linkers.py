@@ -806,7 +806,8 @@ class GnuLikeDynamicLinkerMixin(DynamicLinkerBase):
                 paths = padding
             else:
                 paths = paths + ':' + padding
-        args.extend(self._apply_prefix(['-rpath', paths]))
+        if paths:
+            args.extend(self._apply_prefix(['-rpath', paths]))
 
         # NOTE: Remove the zigcc check once zig support "-rpath-link"
         # See https://github.com/ziglang/zig/issues/18713
@@ -1732,7 +1733,8 @@ class SolarisDynamicLinker(PosixDynamicLinkerMixin, DynamicLinker):
                 paths = padding
             else:
                 paths = paths + ':' + padding
-        return (self._apply_prefix(['-rpath', paths]), rpath_dirs_to_remove)
+        args = self._apply_prefix(['-rpath', paths]) if paths else []
+        return (args, rpath_dirs_to_remove)
 
     def get_soname_args(self, prefix: str, shlib_name: str, suffix: str,
                         soversion: str, darwin_versions: T.Tuple[str, str]
@@ -1814,7 +1816,8 @@ class AIXDynamicLinker(PosixDynamicLinkerMixin, DynamicLinker):
                     all_paths.add(p)
         if extra_paths:
             all_paths.update(extra_paths)
-        return (self._apply_prefix('-blibpath:' + ':'.join(all_paths)), rpath_dirs_to_remove)
+        args = self._apply_prefix('-blibpath:' + ':'.join(all_paths)) if all_paths else []
+        return (args, rpath_dirs_to_remove)
 
     def thread_flags(self) -> T.List[str]:
         return ['-pthread']
