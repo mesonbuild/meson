@@ -5,9 +5,8 @@
 from __future__ import annotations
 from collections import OrderedDict
 from itertools import chain
-import copy
 import dataclasses
-import itertools
+import enum
 import os
 import pathlib
 
@@ -46,6 +45,8 @@ if T.TYPE_CHECKING:
         'UserStringOption', 'UserUmaskOption']
     ElementaryOptionValues: TypeAlias = T.Union[str, int, bool, T.List[str]]
     MutableKeyedOptionDictType: TypeAlias = T.Dict['OptionKey', AnyOptionType]
+
+    UmaskType = T.Union["Literal['preserve']", int]
 
     _OptionKeyTuple: TypeAlias = T.Tuple[T.Optional[str], MachineChoice, str]
 
@@ -343,9 +344,9 @@ class UserOption(T.Generic[_T], HoldableObject):
             return [str(value)]
         return [value]
 
-    def printable_value(self) -> ElementaryOptionValues:
-        assert isinstance(self.value, (str, int, bool, list))
-        return self.value
+    def printable_value(self, value: ElementaryOptionValues) -> ElementaryOptionValues:
+        assert isinstance(value, (str, int, bool, list))
+        return value
 
     def printable_choices(self) -> T.Optional[T.List[str]]:
         return None
@@ -355,11 +356,6 @@ class UserOption(T.Generic[_T], HoldableObject):
     # option could take the string "true" and return True.
     def validate_value(self, value: object) -> _T:
         raise RuntimeError('Derived option class did not override validate_value.')
-
-    def set_value(self, newvalue: object) -> bool:
-        oldvalue = self.value
-        self.value = self.validate_value(newvalue)
-        return self.value != oldvalue
 
 @dataclasses.dataclass
 class EnumeratedUserOption(UserOption[_T]):
@@ -383,9 +379,6 @@ class UserStringOption(UserOption[str]):
 class UserBooleanOption(EnumeratedUserOption[bool]):
 
     choices: T.List[bool] = dataclasses.field(default_factory=lambda: [True, False])
-
-    def __bool__(self) -> bool:
-        return self.value
 
     def validate_value(self, value: object) -> bool:
         if isinstance(value, bool):
@@ -453,17 +446,17 @@ class OctalInt(int):
 
 
 @dataclasses.dataclass
-class UserUmaskOption(_UserIntegerBase[T.Union["Literal['preserve']", OctalInt]]):
+class UserUmaskOption(_UserIntegerBase['UmaskType']):
 
     min_value: T.Optional[int] = dataclasses.field(default=0, init=False)
     max_value: T.Optional[int] = dataclasses.field(default=0o777, init=False)
 
-    def printable_value(self) -> str:
-        if isinstance(self.value, int):
-            return format(self.value, '04o')
-        return self.value
+    def printable_value(self, value: ElementaryOptionValues) -> ElementaryOptionValues:
+        if isinstance(value, int):
+            return format(value, '04o')
+        return value
 
-    def validate_value(self, value: object) -> T.Union[Literal['preserve'], OctalInt]:
+    def validate_value(self, value: object) -> UmaskType:
         if value == 'preserve':
             return 'preserve'
         return OctalInt(super().validate_value(value))
@@ -501,11 +494,6 @@ class UserArrayOption(UserOption[T.List[_T]]):
     choices: T.Optional[T.List[_T]] = None
     split_args: bool = False
     allow_dups: bool = False
-
-    def extend_value(self, value: T.Union[str, T.List[str]]) -> None:
-        """Extend the value with an additional value."""
-        new = self.validate_value(value)
-        self.set_value(self.value + new)
 
     def printable_choices(self) -> T.Optional[T.List[str]]:
         if self.choices is None:
@@ -771,6 +759,27 @@ COMPILER_BASE_OPTIONS: T.Mapping[OptionKey, AnyOptionType] = {
     ])
 }
 
+class OptionSource(enum.IntEnum):
+    """Where a per-project option value comes from, in order of increasing priority."""
+
+    # compiler and linker arguments from environment variables such as $CFLAGS
+    ENVIRONMENT = 0
+    # default_options in the project's own project() call
+    PROJECT = 1
+    # default_options in the project() call of another project, as in "sub:opt=value"
+    TOPLEVEL = 2
+    # default_options in the subproject() or dependency() call
+    SUBPROJECT = 3
+    # machine file and environment variables, read on the first run and kept afterwards
+    MACHINE_FILE = 4
+    # command line
+    COMMAND_LINE = 5
+    # forced by the interpreter, e.g. from `dependency(static: true)`
+    RUNTIME = 6
+    # detected on the first run and kept afterwards, e.g. the Visual Studio backend
+    DETECTED = 7
+
+
 class OptionStore:
     DEFAULT_DEPENDENTS = {'plain': ('plain', False),
                           'debug': ('0', True),
@@ -786,14 +795,18 @@ class OptionStore:
         self.module_options: T.Set[OptionKey] = set()
         from .compilers import all_languages
         self.all_languages = set(all_languages)
+        # Values of global options; the option objects only hold the default
+        self.globals: OptionDict = {}
+        # Per-project values, including those of project options
         self.augments: OptionDict = {}
         self.is_cross = is_cross
 
         # Pending options are configuration dependent options that could be
         # initialized later, such as compiler options
         self.pending_options: OptionDict = {}
-        # Subproject options from toplevel project()
-        self.pending_subproject_options: OptionDict = {}
+        # Per-project option values for each source, to be resolved
+        # into self.augments as each project is configured.
+        self.all_options: T.Dict[OptionSource, OptionDict] = {source: {} for source in OptionSource}
         # Class for host-aware path handling
         self.pure_path_class: T.Type[pathlib.PurePath] = pathlib.PurePath
 
@@ -830,7 +843,7 @@ class OptionStore:
     def get_pending_value(self, key: OptionKey, default: T.Optional[ElementaryOptionValues] = None) -> ElementaryOptionValues | None:
         key = self.ensure_and_validate_key(key)
         if key in self.options:
-            return self.options[key].value
+            return self.get_value_for(key)
         return self.pending_options.get(key, default)
 
     def __len__(self) -> int:
@@ -856,12 +869,13 @@ class OptionStore:
     def get_option_and_value_for(self, key: OptionKey) -> T.Tuple[AnyOptionType, ElementaryOptionValues]:
         key = self.ensure_and_validate_key(key)
         option_object = self.resolve_option(key)
-        computed_value = option_object.value
         if key in self.augments:
             assert key.subproject is not None
             computed_value = self.augments[key]
         elif option_object.yielding:
-            computed_value = option_object.parent.value
+            computed_value = self.get_value_for(key.as_root())
+        else:
+            computed_value = self.globals.get(key.evolve(subproject=None), option_object.default)
         return (option_object, computed_value)
 
     def option_has_value(self, key: OptionKey, value: ElementaryOptionValues) -> bool:
@@ -888,14 +902,28 @@ class OptionStore:
         if key in self.options:
             return
 
-        pval = self.pending_options.pop(key, None)
-        if key.subproject:
-            proj_key = key.evolve(subproject=None)
-            self.add_system_option_internal(proj_key, valobj)
+        global_key = key.evolve(subproject=None)
+        added_global = global_key not in self.options
+        if key.subproject is not None:
+            self.add_system_option_internal(global_key, valobj)
         else:
-            self.options[key] = valobj
-        if pval is not None:
+            self.options[global_key] = valobj
+
+        pval = self.pending_options.pop(key, None)
+        if pval is None:
+            return
+
+        try:
             self.set_option(key, pval)
+        except MesonException:
+            # Do not leave behind an option whose value was never set, so
+            # that the value is checked again if the option is added later.
+            self.pending_options[key] = pval
+            if added_global:
+                del self.options[global_key]
+                if global_key in self.globals:
+                    self.pending_options[global_key] = self.globals.pop(global_key)
+            raise
 
     def add_compiler_option(self, language: Language, key: T.Union[OptionKey, str], valobj: AnyOptionType) -> None:
         key = self.ensure_and_validate_key(key)
@@ -936,11 +964,9 @@ class OptionStore:
         self.module_options.add(key)
 
     def add_builtin_option(self, key: OptionKey, opt: AnyOptionType) -> None:
-        # Create a copy of the object, as we're going to mutate it
-        opt = copy.copy(opt)
         assert key.subproject is None
-        new_value = prefixed_default(opt, key, default_prefix())
-        opt.set_value(new_value)
+        if key not in self.options:
+            self.globals[key] = opt.validate_value(prefixed_default(opt, key, default_prefix()))
 
         modulename = key.get_module_prefix()
         if modulename:
@@ -1045,13 +1071,12 @@ class OptionStore:
             changed |= self.set_option(key.evolve(name=opt.deprecated), new_value, first_invocation)
 
         new_value = opt.validate_value(new_value)
-        if key in self.options:
-            old_value = opt.value
-            opt.set_value(new_value)
-            opt.yielding = False
+        global_key = key.evolve(subproject=None)
+        if key.subproject is None:
+            old_value = self.globals.get(key, opt.default)
+            self.globals[key] = new_value
         else:
-            assert key.subproject is not None
-            old_value = self.augments.get(key, opt.value)
+            old_value = self.augments.get(key, self.globals.get(global_key, opt.default))
             self.augments[key] = new_value
 
         changed |= old_value != new_value
@@ -1113,7 +1138,7 @@ class OptionStore:
                 dirty |= self.set_user_option(key, valstr)
                 continue
 
-            if key in self.augments:
+            if key in self.augments and not self.is_project_option(key):
                 del self.augments[key]
                 dirty = True
             else:
@@ -1130,24 +1155,42 @@ class OptionStore:
                 # machine file, command line).  This way the effective value
                 # can be easily recomputed.
                 opt = self.get_value_object(key)
-                dirty |= not opt.yielding and bool(opt.parent)
-                opt.yielding = bool(opt.parent)
+                if opt.parent and key in self.augments:
+                    del self.augments[key]
+                    dirty = True
         return dirty
+
+    def _user_options(self, user_options: T.Mapping[OptionKey, T.Optional[ElementaryOptionValues]]) -> OptionDict:
+        # Due to backwards compatibility we ignore all build-machine options
+        # when building natively.
+        return {key: valstr for key, valstr in user_options.items()
+                if valstr is not None and (self.is_cross or not key.is_for_build())}
+
+    def set_machine_file_options(self, machine_file_options: OptionDict) -> None:
+        """Store the options from the machine file and environment variables.
+           They are only read when the build directory is set up for the first
+           time, and later changes to them are ignored."""
+        self.all_options[OptionSource.MACHINE_FILE] = self._user_options(machine_file_options)
+
+    def set_user_options(self, cmd_line_options: T.Mapping[OptionKey, T.Optional[ElementaryOptionValues]]) -> None:
+        """Initialize the option store before any project is configured."""
+        self.all_options[OptionSource.COMMAND_LINE] = self._user_options(cmd_line_options)
 
     def reset_prefixed_options(self, old_prefix: str, new_prefix: str) -> None:
         for optkey, prefix_mapping in BUILTIN_DIR_NOPREFIX_OPTIONS.items():
             valobj = self.options[optkey]
-            new_value = valobj.value
+            old_value = self.get_value_for(optkey)
+            new_value = old_value
             if new_prefix not in prefix_mapping:
                 new_value = valobj.default
             else:
                 if old_prefix in prefix_mapping:
                     # Only reset the value if it has not been changed from the default.
-                    if prefix_mapping[old_prefix] == valobj.value:
+                    if prefix_mapping[old_prefix] == old_value:
                         new_value = prefix_mapping[new_prefix]
                 else:
                     new_value = prefix_mapping[new_prefix]
-            valobj.set_value(new_value)
+            self.globals[optkey] = valobj.validate_value(new_value)
 
     def get_value_object(self, key: OptionKey) -> AnyOptionType:
         key = self.ensure_and_validate_key(key)
@@ -1239,28 +1282,19 @@ class OptionStore:
                 others_d[k] = v
         return (prefix, others_d)
 
-    def first_handle_prefix(self,
-                            project_default_options: OptionDict,
-                            cmd_line_options: dict[OptionKey, str | None],
-                            machine_file_options: OptionDict) \
-            -> T.Tuple[OptionDict, dict[OptionKey, str | None], OptionDict]:
-        # Copy to avoid later mutation
-        nopref_machine_file_options = copy.copy(machine_file_options)
-
+    def first_handle_prefix(self, project_default_options: OptionDict) -> OptionDict:
         prefix = None
         (possible_prefix, nopref_project_default_options) = self.prefix_split_options(project_default_options)
         prefix = prefix if possible_prefix is None else possible_prefix
 
-        possible_prefixv = nopref_machine_file_options.pop(OptionKey('prefix'), None)
-        assert possible_prefixv is None or isinstance(possible_prefixv, str), 'mypy: prefix from machine file was not a string?'
-        prefix = prefix if possible_prefixv is None else possible_prefixv
-
-        (possible_prefix, nopref_cmd_line_options) = self.prefix_split_options(cmd_line_options)
-        prefix = prefix if possible_prefix is None else possible_prefix
+        for source in (OptionSource.MACHINE_FILE, OptionSource.COMMAND_LINE):
+            possible_prefixv = self.all_options[source].get(OptionKey('prefix'))
+            assert possible_prefixv is None or isinstance(possible_prefixv, str), 'mypy: prefix was not a string?'
+            prefix = prefix if possible_prefixv is None else possible_prefixv
 
         if prefix is not None:
             self.hard_reset_from_prefix(prefix)
-        return (nopref_project_default_options, nopref_cmd_line_options, nopref_machine_file_options)
+        return nopref_project_default_options
 
     def hard_reset_from_prefix(self, prefix: str) -> None:
         prefix = self.sanitize_prefix(prefix)
@@ -1272,16 +1306,12 @@ class OptionStore:
                 _v = valobj.default
                 assert isinstance(_v, str), 'for mypy'
                 new_value = _v
-            valobj.set_value(new_value)
-        self.options[OptionKey('prefix')].set_value(prefix)
+            self.globals[optkey] = valobj.validate_value(new_value)
+        prefix_key = OptionKey('prefix')
+        self.globals[prefix_key] = self.options[prefix_key].validate_value(prefix)
 
-    def initialize_from_top_level_project_call(self,
-                                               project_default_options_in: OptionDict,
-                                               cmd_line_options_in: dict[OptionKey, str | None],
-                                               machine_file_options_in: OptionDict) -> None:
-        (project_default_options, cmd_line_options, machine_file_options) = self.first_handle_prefix(project_default_options_in,
-                                                                                                     cmd_line_options_in,
-                                                                                                     machine_file_options_in)
+    def initialize_from_top_level_project_call(self, project_default_options_in: OptionDict) -> None:
+        project_default_options = self.first_handle_prefix(project_default_options_in)
         for key, valstr in project_default_options.items():
             # Due to backwards compatibility we ignore build-machine options
             # when building natively.
@@ -1290,7 +1320,7 @@ class OptionStore:
             if key.subproject:
                 # Subproject options from toplevel project() have low priority
                 # and will be processed when the subproject is found
-                self.pending_subproject_options[key] = valstr
+                self.all_options[OptionSource.TOPLEVEL][key] = valstr
             else:
                 # Setting a project option with default_options
                 # should arguably be a hard error; the default
@@ -1300,13 +1330,10 @@ class OptionStore:
 
         # ignore subprojects for now for machine file and command line
         # options; they are applied later
-        for key, valstr in itertools.chain(machine_file_options.items(), cmd_line_options.items()):
-            # Due to backwards compatibility we ignore all build-machine options
-            # when building natively.
-            if not self.is_cross and key.is_for_build():
-                continue
-            if not key.subproject:
-                self.set_user_option(key, valstr, True)
+        for source in (OptionSource.MACHINE_FILE, OptionSource.COMMAND_LINE):
+            for key, valstr in self.all_options[source].items():
+                if not key.subproject and key.name != 'prefix':
+                    self.set_user_option(key, valstr, True)
 
     def accept_as_pending_option(self, key: OptionKey, first_invocation: bool = False) -> bool:
         # Some base options (sanitizers etc) might get added later.
@@ -1320,9 +1347,7 @@ class OptionStore:
     def initialize_from_subproject_call(self,
                                         subproject: str,
                                         spcall_default_options: OptionDict,
-                                        project_default_options: OptionDict,
-                                        cmd_line_options: dict[OptionKey, str | None],
-                                        machine_file_options: OptionDict) -> None:
+                                        project_default_options: OptionDict) -> None:
 
         options: OptionDict = {}
 
@@ -1338,14 +1363,15 @@ class OptionStore:
 
         # then global settings from machine file and command line
         # **but not if they are toplevel project options**
-        for key, valstr in itertools.chain(machine_file_options.items(), cmd_line_options.items()):
-            if key.subproject is None and not self.is_project_option(key.as_root()):
-                subp_key = key.evolve(subproject=subproject)
-                # just leave in place the value that was set for the toplevel project
-                options.pop(subp_key, None)
+        for source in (OptionSource.MACHINE_FILE, OptionSource.COMMAND_LINE):
+            for key, valstr in self.all_options[source].items():
+                if key.subproject is None and not self.is_project_option(key.as_root()):
+                    subp_key = key.evolve(subproject=subproject)
+                    # just leave in place the value that was set for the toplevel project
+                    options.pop(subp_key, None)
 
         # augments from the toplevel project() default_options
-        for key, valstr in self.pending_subproject_options.items():
+        for key, valstr in self.all_options[OptionSource.TOPLEVEL].items():
             if key.subproject == subproject:
                 options[key] = valstr
 
@@ -1360,9 +1386,10 @@ class OptionStore:
             options[key] = valstr
 
         # then finally per project augments from machine file and command line
-        for key, valstr in itertools.chain(machine_file_options.items(), cmd_line_options.items()):
-            if key.subproject == subproject:
-                options[key] = valstr
+        for source in (OptionSource.MACHINE_FILE, OptionSource.COMMAND_LINE):
+            for key, valstr in self.all_options[source].items():
+                if key.subproject == subproject:
+                    options[key] = valstr
 
         # merge everything that has been computed above, while giving self.augments priority
         for key, valstr in options.items():
@@ -1372,10 +1399,10 @@ class OptionStore:
                     continue
 
                 # Subproject options from project() will be processed when the subproject is found
-                self.pending_subproject_options[key] = valstr
+                self.all_options[OptionSource.TOPLEVEL][key] = valstr
                 continue
 
-            self.pending_subproject_options.pop(key, None)
+            self.all_options[OptionSource.TOPLEVEL].pop(key, None)
             self.pending_options.pop(key, None)
             if key not in self.augments:
                 self.set_user_option(key, valstr, True)
@@ -1393,16 +1420,17 @@ class OptionStore:
 
             oldval = self.get_value_object(key)
             if type(oldval) is not type(value):
-                self.set_option(key, value.value)
+                self.set_option(key, value.default)
             elif choices_are_different(oldval, value):
                 # If the choices have changed, use the new value, but attempt
                 # to keep the old options. If they are not valid keep the new
                 # defaults but warn.
+                old_value = self.augments.pop(key, oldval.default)
                 self.options[key] = value
                 try:
-                    value.set_value(oldval.value)
+                    self.augments[key] = value.validate_value(old_value)
                 except MesonException:
-                    mlog.warning(f'Old value(s) of {key} are no longer valid, resetting to default ({value.value}).',
+                    mlog.warning(f'Old value(s) of {key} are no longer valid, resetting to default ({value.default}).',
                                  fatal=False)
 
         # Find any extranious keys for this project and remove them
