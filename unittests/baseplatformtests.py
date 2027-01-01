@@ -31,9 +31,10 @@ import mesonbuild.modules.pkgconfig
 
 
 from run_tests import (
-    Backend, get_backend_commands, get_fake_env,
+    Backend, get_backend_commands, get_convincing_fake_env_and_cc, get_fake_env,
     get_builddir_target_args, get_meson_script, run_configure_inprocess,
     run_mtest_inprocess, handle_meson_skip_test,
+    parse_installed_files, validate_installed_files,
 )
 
 if T.TYPE_CHECKING:
@@ -544,3 +545,12 @@ class BasePlatformTests(TestCase):
         shutil.copytree(srcdir, dest)
 
         return dest
+
+    def validate_install(self, testdir: str):
+        env, cc = get_convincing_fake_env_and_cc(self.builddir, self.prefix)
+        self.install()
+        with open(os.path.join(testdir, 'test.json'), encoding='utf-8') as f:
+            test_def = json.load(f)
+        installed_files = parse_installed_files(test_def)
+        msg = validate_installed_files(installed_files, self.installdir, cc, env)
+        self.assertEqual(msg, '')
