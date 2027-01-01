@@ -257,8 +257,12 @@ Returns an array of two elements which are: `[c_source, header_file]`
 ### gnome.compile_schemas()
 
 When called, this method will compile the gschemas in the current
-directory. Note that this is not for installing schemas and is only
+source directory. Note that this is not for installing schemas and is only
 useful when running the application locally for example during tests.
+
+Every `*.gschema.xml` file found in the input directory is compiled.
+The result, `gschemas.compiled`, is always written to the build
+directory of the `meson.build` file that calls this method.
 
 * `build_by_default`: causes, when set to true, to have this target be
   built by default, that is, when invoking plain `meson compile`, the default
@@ -267,6 +271,15 @@ useful when running the application locally for example during tests.
   [[files]], or
   [[configure_file]]) of
   schema source XML files that should trigger a re-compile if changed.
+* `source_dir`: (*Added 1.14.0*) the directory containing the schema XML files to
+  compile, instead of the current source directory. This is needed for
+  schemas generated at build time. It is a single value, one of:
+  a [[@str]] (relative to the current source directory), a
+  [[@file]] (the directory of the file is used, which for the
+  output of [[configure_file]] is in the build directory), or a
+  [[@custom_tgt]] or [[@custom_idx]] (the compile target depends on it
+  and the directory of its outputs is used). The directory must exist
+  at configure time, except for custom targets.
 
 ### gnome.gdbus_codegen()
 

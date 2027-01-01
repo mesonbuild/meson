@@ -63,6 +63,7 @@ if T.TYPE_CHECKING:
 
         build_by_default: bool
         depend_files: T.List[FileOrString]
+        source_dir: T.Optional[T.Union[str, mesonlib.File, CustomTarget, CustomTargetIndex]]
 
     class Yelp(TypedDict):
 
@@ -1328,10 +1329,45 @@ class GnomeModule(ExtensionModule):
 
         return ModuleReturnValue(rv, rv)
 
-    @TypedArgs('gnome.compile_schemas', kw_types=[_BUILD_BY_DEFAULT.evolve(since='0.40.0'), DEPEND_FILES_KW])
+    @TypedArgs(
+        'gnome.compile_schemas',
+        kw_types=[
+            _BUILD_BY_DEFAULT.evolve(since='0.40.0'),
+            DEPEND_FILES_KW,
+            KwargInfo(
+                'source_dir',
+                (str, mesonlib.File, CustomTarget, CustomTargetIndex, NoneType),
+                since='1.14.0',
+            ),
+        ],
+    )
     def compile_schemas(self, state: 'ModuleState', args: T.List['TYPE_var'], kwargs: 'CompileSchemas') -> ModuleReturnValue:
-        srcdir = os.path.join(state.build_to_src, state.subdir)
         outdir = state.current_build_dir
+        source_dir = kwargs['source_dir']
+        depends: T.List[T.Union[CustomTarget, CustomTargetIndex]] = []
+        depend_files = state._interpreter.source_strings_to_files(kwargs['depend_files'])
+        check_dir: T.Optional[str] = None
+
+        if source_dir is None:
+            srcdir = os.path.join(state.build_to_src, state.subdir)
+        elif isinstance(source_dir, str):
+            srcdir = os.path.normpath(os.path.join(state.build_to_src, state.subdir, source_dir))
+            check_dir = os.path.join(state.environment.get_source_dir(), state.subdir, source_dir)
+        elif isinstance(source_dir, mesonlib.File):
+            if source_dir.is_built:
+                srcdir = source_dir.subdir
+                check_dir = os.path.join(state.environment.get_build_dir(), source_dir.subdir)
+            else:
+                srcdir = os.path.join(state.build_to_src, source_dir.subdir)
+                check_dir = os.path.join(state.environment.get_source_dir(), source_dir.subdir)
+            srcdir = os.path.normpath(srcdir)
+            depend_files.append(source_dir)
+        else:
+            depends.append(source_dir)
+            srcdir = source_dir.get_builddir()
+
+        if check_dir is not None and not os.path.isdir(check_dir):
+            raise MesonException(f'gnome.compile_schemas: "source_dir" {check_dir!r} is not an existing directory')
 
         cmd: CommandList = [self._find_tool(state, 'glib-compile-schemas'), '--targetdir', outdir, srcdir]
         if state.subdir == '':
@@ -1347,7 +1383,8 @@ class GnomeModule(ExtensionModule):
             ['gschemas.compiled'],
             state.current_build_project,
             build_by_default=kwargs['build_by_default'],
-            depend_files=state._interpreter.source_strings_to_files(kwargs['depend_files']),
+            depend_files=depend_files,
+            extra_depends=depends,
             description='Compiling gschemas {}',
         )
         self._devenv_prepend('GSETTINGS_SCHEMA_DIR', os.path.join(state.environment.get_build_dir(), state.current_build_dir))
