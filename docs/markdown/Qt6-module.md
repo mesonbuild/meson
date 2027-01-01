@@ -366,7 +366,9 @@ This method takes the following keyword arguments:
   - `qmltyperegistrar_extra_arguments`: string[]: Extra arguments to pass directly to
     `qmltyperegistrar`
   - `generate_qmldir`: bool: If `true` (default) auto generate the `qmldir` file
-  - `generate_qmltype`: bool: If `true` (default) auto generate `qmltype` file
+  - `generate_qmltype`: bool: If `true` (default) auto generate `qmltype`
+    file. *(since 1.13.0)* when Qt is detected using pkg-config it requires
+    qtpaths to be installed alongside Qt to declare foreign types properly.
   - `cachegen`: bool: If `true` (default) preprocess QML and JS files with
     qmlcachegen
   - `method` string: The method to use to detect Qt, see [[dependency]]
