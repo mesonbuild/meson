@@ -51,7 +51,7 @@ class MesonPickler(pickle.Pickler):
     The Environment is rejected, because it would be saved without its CoreData.
     """
 
-    if sys.implementation.name == 'pypy' and sys.pypy_version_info >= (7, 3, 22):
+    if sys.implementation.name == 'pypy' and sys.pypy_version_info >= (7, 3, 22): # type: ignore[attr-defined]
         def __new__(cls, file: T.IO[bytes], *args: T.Any, **kwargs: T.Any) -> MesonPickler:
             # PyPy's Pickler.__new__ dislikes having any extra arguments added to __init__,
             # so drop them here.
