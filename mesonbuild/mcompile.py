@@ -94,6 +94,22 @@ class ParsedTargetName:
         }
         return type in allowed_types
 
+def relative_to_builddir(path: T.Union[str, Path], builddir: Path) -> Path:
+    """Resolve an introspection output path relative to builddir."""
+    resolved_bdir = builddir.resolve()
+    p = Path(path)
+    try:
+        return p.relative_to(resolved_bdir)
+    except ValueError as e:
+        try:
+            return p.resolve().relative_to(resolved_bdir)
+        except ValueError:
+            raise MesonException(
+                f'Target output `{path}` is not inside build directory `{builddir}`.\n'
+                'The configured build directory appears to have been moved; '
+                'please run a fresh `meson setup`.'
+            ) from e
+
 def get_target_from_intro_data(target: ParsedTargetName, builddir: Path, introspect_data: T.Dict[str, T.Any]) -> T.Dict[str, T.Any]:
     if target.name not in introspect_data and target.base_name not in introspect_data:
         raise MesonException(f'Can\'t invoke target `{target.full_name}`: target not found')
@@ -103,8 +119,6 @@ def get_target_from_intro_data(target: ParsedTargetName, builddir: Path, introsp
     if not intro_targets:
         intro_targets = introspect_data[target.base_name]
     found_targets: T.List[T.Dict[str, T.Any]] = []
-
-    resolved_bdir = builddir.resolve()
 
     if not target.type and not target.path and not target.suffix:
         found_targets = intro_targets
@@ -122,7 +136,7 @@ def get_target_from_intro_data(target: ParsedTargetName, builddir: Path, introsp
             if ((target.type and target.type != intro_target['type'].replace(' ', '_')) or
                 (target.name != intro_target_name) or
                 (target.path and intro_target['filename'] != 'no_name' and
-                 Path(target.path) != Path(intro_target['filename'][0]).relative_to(resolved_bdir).parent)):
+                 Path(target.path) != relative_to_builddir(intro_target['filename'][0], builddir).parent)):
                 continue
             found_targets += [intro_target]
 
@@ -139,7 +153,7 @@ def get_target_from_intro_data(target: ParsedTargetName, builddir: Path, introsp
                     i_name = split[1]
                 else:
                     i_name = split[0]
-            p = Path(i['filename'][0]).relative_to(resolved_bdir).parent / i_name
+            p = relative_to_builddir(i['filename'][0], builddir).parent / i_name
             t = i['type'].replace(' ', '_')
             suggestions.append(f'- ./{p}:{t}')
         suggestions_str = '\n'.join(suggestions)
@@ -154,7 +168,7 @@ def generate_target_names_ninja(target: ParsedTargetName, builddir: Path, intros
     if intro_target['type'] in {'alias', 'run'}:
         return [target.name]
     else:
-        return [str(Path(out_file).relative_to(builddir.resolve())) for out_file in intro_target['filename']]
+        return [str(relative_to_builddir(out_file, builddir)) for out_file in intro_target['filename']]
 
 def get_parsed_args_ninja(options: 'argparse.Namespace', builddir: Path) -> T.Tuple[T.List[str], T.Optional[T.Dict[str, str]]]:
     runner = detect_ninja()
@@ -195,7 +209,7 @@ def generate_target_name_vs(target: ParsedTargetName, builddir: Path, introspect
     # Normalize project name
     # Source: https://docs.microsoft.com/en-us/visualstudio/msbuild/how-to-build-specific-targets-in-solutions-by-using-msbuild-exe
     target_name = re.sub(r"[\%\$\@\;\.\(\)']", '_', intro_target['id'])
-    rel_path = Path(intro_target['filename'][0]).relative_to(builddir.resolve()).parent
+    rel_path = relative_to_builddir(intro_target['filename'][0], builddir).parent
     if rel_path != Path('.'):
         target_name = str(rel_path / target_name)
     return target_name
