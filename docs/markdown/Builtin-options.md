@@ -340,6 +340,23 @@ All these `<lang>_*` options are specified per machine. See below in
 the [specifying options per machine](#specifying-options-per-machine)
 section on how to do this in cross builds.
 
+The `<lang>_link_args` options also interact with `LDFLAGS` and per-target
+overrides:
+
+* On a first `meson setup`, the `LDFLAGS` environment variable provides the
+  initial value of `<lang>_link_args` for each language unless the option is
+  set explicitly (for example, with `-Dcpp_link_args=...`). On subsequent
+  reconfigurations, changes to `LDFLAGS` in the environment are ignored.
+* `override_options : {'cpp_link_args' : ...}` on a target replaces the
+  `cpp_link_args` option value for that target only; it does not append to it,
+  and other targets are unaffected. *(since 1.13.0)* Prior to 1.13.0, per-target
+  overrides of `<lang>_args` and `<lang>_link_args` were ignored.
+* The override only applies to the option value itself. Linker arguments
+  coming from other sources are still passed: target `link_args`,
+  `add_project_link_arguments()`, `add_global_link_arguments()`, dependencies'
+  `link_args`, and flags controlled by other built-in options such as
+  `b_asneeded` (`-Wl,--as-needed`).
+
 When using MSVC, `cpp_eh=[value]` will result in `/EH[value]` being passed.
 The magic value `none` translates to `s-c-` to disable exceptions. *Since
 0.51.0* `default` translates to `sc`. When using gcc-style compilers, nothing
