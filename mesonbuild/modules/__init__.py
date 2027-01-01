@@ -302,3 +302,6 @@ class TypelibTarget(build.CustomTarget):
 
 class VapiTarget(build.CustomTarget):
     pass
+
+class BlueprintTarget(build.CustomTarget):
+    pass
