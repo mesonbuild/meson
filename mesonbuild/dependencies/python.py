@@ -264,7 +264,7 @@ class _PythonDependencyBase(_Base):
             self.link_libpython = self.build_config['libpython']['link_extensions']
             # TODO: figure out how to deal with frameworks
             # see the logic at the bottom of PythonPkgConfigDependency.__init__()
-            if self.env.machines.host.is_darwin():
+            if self.env.machines[self.for_machine].is_darwin():
                 raise DependencyException('--python.build-config is not supported on Darwin')
         else:
             self.version = python_holder.info['version']
@@ -509,7 +509,7 @@ class PythonPkgConfigDependency(PkgConfigDependency, _PythonDependencyBase):
             self.link_args = []
 
         # But not Apple, because it's a framework
-        if self.env.machines.host.is_darwin() and 'PYTHONFRAMEWORKPREFIX' in self.variables:
+        if self.env.machines[self.for_machine].is_darwin() and 'PYTHONFRAMEWORKPREFIX' in self.variables:
             framework_prefix = self.variables['PYTHONFRAMEWORKPREFIX']
             # Add rpath, will be de-duplicated if necessary
             if framework_prefix.startswith('/Applications/Xcode.app/'):

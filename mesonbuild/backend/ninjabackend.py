@@ -3712,7 +3712,7 @@ https://gcc.gnu.org/bugzilla/show_bug.cgi?id=47485'''))
                 trial = CCompiler._get_trials_from_pattern(p, d, libname)
                 if not trial:
                     continue
-                trial = CCompiler._get_file_from_list(self.environment, trial)
+                trial = CCompiler._get_file_from_list(self.environment, linker.for_machine, trial)
                 if not trial:
                     continue
                 # Return the first result

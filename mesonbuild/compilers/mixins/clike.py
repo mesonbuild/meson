@@ -25,7 +25,7 @@ from ... import arglist
 from ... import mesonlib
 from ... import mlog
 from ...linkers.linkers import GnuLikeDynamicLinkerMixin, SolarisDynamicLinker, CompCertDynamicLinker
-from ...mesonlib import as_posix, LibType
+from ...mesonlib import as_posix, LibType, MachineChoice
 from .. import compilers
 from ..compilers import CompileCheckMode
 from .visualstudio import VisualStudioLikeCompiler
@@ -1087,19 +1087,19 @@ class CLikeCompiler(Compiler):
         return [f]
 
     @staticmethod
-    def _get_file_from_list(env: Environment, paths: T.List[str]) -> T.Optional[Path]:
+    def _get_file_from_list(env: Environment, for_machine: MachineChoice,
+                            paths: T.List[str]) -> T.Optional[Path]:
         '''
         Check whether the library exists by filename. On macOS, we also
         check if the library matches our target architecture.
         '''
         for p in paths:
             if os.path.isfile(p):
-
-                if env.machines.host.is_darwin() and env.machines.build.is_darwin():
+                if env.machines[for_machine].is_darwin() and mesonlib.is_osx():
                     # Run `lipo` and check if the library supports the arch we want
                     archs = mesonlib.darwin_get_object_archs(p)
-                    if not archs or env.machines.host.cpu_family not in archs:
-                        mlog.debug(f'Rejected {p}, supports {archs} but need {env.machines.host.cpu_family}')
+                    if not archs or env.machines[for_machine].cpu_family not in archs:
+                        mlog.debug(f'Rejected {p}, supports {archs} but need {env.machines[for_machine].cpu_family}')
                         continue
 
                 return Path(p)

@@ -355,7 +355,7 @@ class CursesConfigToolDependency(ConfigToolDependency):
         # it, but none of the headers or libraries. Ignore /usr/bin because it
         # can only contain this broken configtool script.
         # Homebrew is /usr/local or /opt/homebrew.
-        if env.machines.build and env.machines.build.system == 'darwin':
+        if mesonlib.is_osx():
             exclude_paths = ['/usr/bin']
         super().__init__(name, env, kwargs, exclude_paths=exclude_paths)
         if not self.is_found:

@@ -1729,7 +1729,7 @@ class XCodeBackend(backends.Backend):
                 pargs = self.build.get_project_args(compiler, target)
                 # Add compile args added using add_global_arguments()
                 # These override per-project arguments
-                gargs = self.build.global_args[target.for_machine].get(lang, [])
+                gargs = self.build.get_global_args(compiler, target)
                 targs = target.get_extra_args(lang)
                 args = warn_args + std_args + pargs + gargs + targs
                 if lang == 'swift':
