@@ -435,7 +435,7 @@ _meson-install() {
   if _get_comp_words_by_ref -n ':' cur prev &>/dev/null; then
     for i in "${!COMP_WORDS[@]}"; do
       opt="${COMP_WORDS[i]}"
-      dir="${COMP_WORDS[i+1]}"
+      dir="${COMP_WORDS[i+1]-}"
       case "$opt" in
         -C)
           break
@@ -619,7 +619,7 @@ _meson-test() {
       --suite | --no-suite)
         for i in "${!COMP_WORDS[@]}"; do
           opt="${COMP_WORDS[i]}"
-          dir="${COMP_WORDS[i+1]}"
+          dir="${COMP_WORDS[i+1]-}"
           case "$opt" in
             -C)
               break
@@ -683,7 +683,7 @@ for test in json.load(sys.stdin):
 
     for i in "${!COMP_WORDS[@]}"; do
       opt="${COMP_WORDS[i]}"
-      dir="${COMP_WORDS[i+1]}"
+      dir="${COMP_WORDS[i+1]-}"
       case "$opt" in
         -C)
           break
