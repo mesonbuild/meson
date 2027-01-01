@@ -28,7 +28,7 @@ from .manifest import (
 )
 from ..mesonlib import (
     as_posix, is_parent_path, late_property, lazy_property, MesonException,
-    MachineChoice, PerMachine, unique_list, SubProject,
+    MachineChoice, unique_list, SubProject,
 )
 from .. import coredata, mlog
 from ..options import OptionKey
@@ -98,10 +98,8 @@ class PackageState:
     ws_subdir: str
     ws_member: str
     downloaded: bool = False
-    # Per-machine configuration state
-    cfg: PerMachine[T.Optional[PackageConfiguration]] = dataclasses.field(
-        default_factory=lambda: PerMachine(None, None)
-    )
+    # Configuration state, only for the machines the package is built for
+    cfg: T.Dict[MachineChoice, PackageConfiguration] = dataclasses.field(default_factory=dict)
     # Subproject name as known to the wrap resolver (may differ from the
     # meson dep name for git sources, where the wrap is named after the
     # git directory rather than the crate name + api version).
@@ -122,7 +120,7 @@ class PackageState:
         return f'{name}+{self.manifest.package.api.replace(".", "_")}{suffix}'
 
     def has_both_machines(self) -> bool:
-        return bool(self.cfg.host and self.cfg.build)
+        return len(self.cfg) > 1
 
     def get_env_dict(self, environment: Environment, subdir: str, build_subdir: str) -> T.Dict[str, str]:
         """Get environment variables for this package."""
@@ -456,7 +454,7 @@ class Interpreter:
             # Process dependencies for all configured machines
             found = False
             for machine in MachineChoice:
-                cfg = pkg.cfg[machine]
+                cfg = pkg.cfg.get(machine)
                 if not cfg:
                     continue
                 for depname in cfg.required_deps:
@@ -654,7 +652,7 @@ class Interpreter:
     def _prepare_package(self, pkg: PackageState, machine: MachineChoice) -> None:
         key = PackageKey(pkg.manifest.package.name, pkg.manifest.package.api)
         assert key in self.packages
-        if pkg.cfg[machine] is not None:
+        if machine in pkg.cfg:
             return  # Already prepared for this machine
 
         cfg = PackageConfiguration(for_machine=machine)

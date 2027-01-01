@@ -30,7 +30,7 @@ from ..interpreterbase import (
     PosArgInfo, OptArgInfo,
 )
 from ..interpreter.interpreterobjects import Doctest
-from ..mesonlib import (is_parent_path, File, MachineChoice, MesonException, PerMachine)
+from ..mesonlib import (is_parent_path, File, MachineChoice, MesonException)
 from ..programs import ExternalProgram, NonExistingExternalProgram
 
 if T.TYPE_CHECKING:
@@ -185,7 +185,7 @@ class RustWorkspace(ModuleObject):
         """Returns list of package names in workspace."""
         package_names = [pkg.manifest.package.name
                          for pkg in self.ws.packages.values()
-                         if pkg.cfg.host or pkg.cfg.build]
+                         if pkg.cfg]
         return sorted(package_names)
 
     @TypedArgs(
@@ -309,7 +309,7 @@ class RustPackage(RustCrate):
 
     def __init__(self, state: ModuleState, rust_ws: RustWorkspace, package: cargo.PackageState, for_machine: MachineChoice) -> None:
         super().__init__(state, rust_ws, package, for_machine)
-        if not package.cfg[self.for_machine]:
+        if self.for_machine not in package.cfg:
             raise MesonException(f"package {self.package.manifest.package.name}-{self.package.manifest.package.version} not configured for {self.for_machine}")
 
         self.methods.update({
@@ -385,7 +385,7 @@ class RustPackage(RustCrate):
             # dependent crates are not compiled separately for build and host;
             # do not use 'native: true' to allow linking to them without warnings
             kwargs.setdefault('native', MachineChoice.HOST)
-        cfg = self.package.cfg[kwargs['native']]
+        cfg = self.package.cfg.get(kwargs['native'])
         if not cfg:
             raise MesonException(f"package {self.package.manifest.package.name}-{self.package.manifest.package.version} not configured for {self.for_machine}")
 
@@ -641,17 +641,14 @@ class RustModule(ExtensionModule):
     """A module that holds helper functions for rust."""
 
     INFO = ModuleInfo('rust', '0.57.0', stabilized='1.0.0')
-    _bindgen_rust_target: T.Optional[str]
-    rustdoc: PerMachine[T.Optional[ExternalProgram]] = PerMachine(None, None)
+    rustdoc: T.Dict[MachineChoice, ExternalProgram] = {}
 
     def __init__(self, interpreter: Interpreter) -> None:
         super().__init__(interpreter)
         self._bindgen_bin: T.Optional[Program] = None
-        if 'rust' in interpreter.compilers.host:
-            rustc = T.cast('RustCompiler', interpreter.compilers.host['rust'])
-            self._bindgen_rust_target = 'nightly' if rustc.is_nightly else rustc.version
-        else:
-            self._bindgen_rust_target = None
+        # The module object is shared by all subprojects, which can have different
+        # host machines. None means that --rust-target should not be passed.
+        self._bindgen_rust_target: T.Dict[MachineChoice, T.Optional[str]] = {}
         self._bindgen_set_std = False
 
         self._cbindgen_bin: Program | None = None
@@ -844,7 +841,7 @@ class RustModule(ExtensionModule):
         if workdir:
             tkwargs['args'].append('--test-run-directory=' + workdir)
 
-        if self.rustdoc[base_target.for_machine] is None:
+        if base_target.for_machine not in self.rustdoc:
             rustc = T.cast('RustCompiler', base_target.compilers['rust'])
             rustdoc = rustc.get_rustdoc()
             if rustdoc:
@@ -925,12 +922,13 @@ class RustModule(ExtensionModule):
 
         # Copy to avoid subsequent calls mutating the original
         # TODO: if we want this to be per-machine we'll need a native kwarg
-        clang_args = state.environment.properties.host.get_bindgen_clang_args().copy()
+        clang_args = state.environment.properties[state.machine_map.host].get_bindgen_clang_args().copy()
 
         # Look for --target in the rust command itself if there isn't one passed in clang_args
         target_arg = parse_target(clang_args)
-        if not target_arg and 'rust' in state._interpreter.compilers.host:
-            rust_args = state._interpreter.compilers.host['rust'].get_exe_args()
+        host_compilers = state._interpreter.compilers[state.machine_map.host]
+        if not target_arg and 'rust' in host_compilers:
+            rust_args = host_compilers['rust'].get_exe_args()
             target_arg = parse_target(rust_args)
             if target_arg:
                 clang_args.append(f'--target={target_arg}')
@@ -940,7 +938,7 @@ class RustModule(ExtensionModule):
         # environment.
         comp = mesonlib.first(
             # The cast here shouldn't be necessary
-            [state.environment.coredata.compilers.host.get(T.cast('Language', l))
+            [state.environment.coredata.compilers[state.machine_map.host].get(T.cast('Language', l))
              for l in ('c', 'cpp', 'objc', 'objcpp')],
             lambda x: x is not None,
         )
@@ -975,16 +973,22 @@ class RustModule(ExtensionModule):
 
         if self._bindgen_bin is None:
             self._bindgen_bin = state.find_program('bindgen', wanted=kwargs['bindgen_version'])
-            if self._bindgen_rust_target is not None:
-                _, _, err = mesonlib.Popen_safe(self._bindgen_bin.get_command() + ['--rust-target', self._bindgen_rust_target])
-                # < 0.71: Sometimes this is "invalid Rust target" and
-                # sometimes "invalid # rust target"
-                # >= 0.71: error: invalid value '...' for '--rust-target <RUST_TARGET>': "..." is not a valid Rust target, accepted values are of the form ...
-                # It's also much harder to hit this in 0.71 than in previous versions
-                if 'Got an invalid' in err or 'is not a valid Rust target' in err:
-                    self._bindgen_rust_target = None
-
             self._bindgen_set_std = mesonlib.version_compare(self._bindgen_bin.get_version(), '>= 0.71')
+
+        for_machine = state.machine_map.host
+        if 'rust' in host_compilers and for_machine not in self._bindgen_rust_target:
+            rustc = T.cast('RustCompiler', host_compilers['rust'])
+            rust_target: T.Optional[str] = 'nightly' if rustc.is_nightly else rustc.version
+            _, _, err = mesonlib.Popen_safe(self._bindgen_bin.get_command() + ['--rust-target', rust_target])
+            # < 0.71: Sometimes this is "invalid Rust target" and
+            # sometimes "invalid # rust target"
+            # >= 0.71: error: invalid value '...' for '--rust-target <RUST_TARGET>': "..." is not a valid Rust target, accepted values are of the form ...
+            # It's also much harder to hit this in 0.71 than in previous versions
+            if 'Got an invalid' in err or 'is not a valid Rust target' in err:
+                rust_target = None
+            self._bindgen_rust_target[for_machine] = rust_target
+        # No entry means that no project for this machine has enabled Rust yet
+        bindgen_rust_target = self._bindgen_rust_target.get(for_machine)
 
         name: str
         if isinstance(header, File):
@@ -1054,8 +1058,8 @@ class RustModule(ExtensionModule):
                 os.path.join(state.environment.build_dir, '@OUTPUT0@')
             ] + \
             kwargs['args'] + inline_wrapper_args
-        if self._bindgen_rust_target and '--rust-target' not in cmd:
-            cmd.extend(['--rust-target', self._bindgen_rust_target])
+        if bindgen_rust_target and '--rust-target' not in cmd:
+            cmd.extend(['--rust-target', bindgen_rust_target])
         if self._bindgen_set_std and '--rust-edition' not in cmd:
             try:
                 rust_std = state.environment.coredata.optstore.get_value_for('rust_std')

@@ -147,7 +147,7 @@ def get_fake_env(sdir: str = '', bdir: T.Optional[str] = None, prefix: str = '',
     if opts is None:
         opts = get_fake_options(prefix)
     env = Environment(sdir, bdir, opts)
-    env.machines.host.cpu_family = 'x86_64' # Used on macOS inside find_library
+    env.machines[mesonlib.MachineChoice.HOST].cpu_family = 'x86_64' # Used on macOS inside find_library
     # Invalidate cache when using a different Environment object.
     clear_meson_configure_class_caches()
     return env
@@ -161,7 +161,7 @@ def get_convincing_fake_env_and_cc(bdir, prefix):
     env = get_fake_env('', bdir, prefix)
     cc = detect_c_compiler(env, mesonlib.MachineChoice.HOST)
     # Detect machine info
-    env.machines.host = detect_machine_info({'c':cc})
+    env.machines[mesonlib.MachineChoice.HOST] = detect_machine_info({'c':cc})
     return (env, cc)
 
 Backend = Enum('Backend', 'ninja vs xcode')
@@ -287,9 +287,9 @@ def run_mtest_inprocess(commandlist: T.List[str]) -> T.Tuple[int, str]:
 def clear_meson_configure_class_caches() -> None:
     CCompiler.find_library_cache.clear()
     CCompiler.find_framework_cache.clear()
-    PkgConfigInterface.class_impl.assign({}, {})
-    PkgConfigInterface.class_cli_impl.assign({}, {})
-    CMakeDependency.class_cmakeinfo.assign(None, None)
+    PkgConfigInterface.class_impl.clear()
+    PkgConfigInterface.class_cli_impl.clear()
+    CMakeDependency.class_cmakeinfo.clear()
     CMakeExecutor.class_cmake_cache.clear()
     mesonlib.project_meson_versions.clear()
 

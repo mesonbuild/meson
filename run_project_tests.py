@@ -152,7 +152,7 @@ class InstalledFile:
         p = Path(self.path)
         canonical_compiler = compiler.get_id()
         if ((canonical_compiler in ['clang-cl', 'intel-cl']) or
-                (env.machines.host.is_windows() and canonical_compiler in {'pgi', 'dmd', 'ldc'})):
+                (env.machines[MachineChoice.HOST].is_windows() and canonical_compiler in {'pgi', 'dmd', 'ldc'})):
             canonical_compiler = 'msvc'
 
         python_suffix = python.info['suffix']
@@ -162,16 +162,16 @@ class InstalledFile:
             has_pdb = canonical_compiler == 'msvc'
         elif self.language == 'd':
             # dmd's optlink does not generate pdb files
-            has_pdb = env.coredata.compilers.host['d'].linker.id in {'link', 'lld-link'}
+            has_pdb = env.coredata.compilers[env.machine_map.host]['d'].linker.id in {'link', 'lld-link'}
 
         # Abort if the platform does not match
         matches = {
             'msvc': canonical_compiler == 'msvc',
             'gcc': canonical_compiler != 'msvc',
-            'cygwin': env.machines.host.is_cygwin(),
-            '!cygwin': not env.machines.host.is_cygwin(),
-            'windows': env.machines.host.is_windows() or env.machines.host.is_cygwin(),
-            '!windows': not (env.machines.host.is_windows() or env.machines.host.is_cygwin()),
+            'cygwin': env.machines[MachineChoice.HOST].is_cygwin(),
+            '!cygwin': not env.machines[MachineChoice.HOST].is_cygwin(),
+            'windows': env.machines[MachineChoice.HOST].is_windows() or env.machines[MachineChoice.HOST].is_cygwin(),
+            '!windows': not (env.machines[MachineChoice.HOST].is_windows() or env.machines[MachineChoice.HOST].is_cygwin()),
         }.get(self.platform or '', True)
         if not matches:
             return None
@@ -190,17 +190,17 @@ class InstalledFile:
                 return p.with_suffix(python_limited_suffix)
             if self.typ == 'py_implib':
                 p = p.with_suffix(python_suffix)
-                if env.machines.host.is_windows() and canonical_compiler == 'msvc':
+                if env.machines[MachineChoice.HOST].is_windows() and canonical_compiler == 'msvc':
                     return p.with_suffix('.lib')
-                elif env.machines.host.is_windows() or env.machines.host.is_cygwin():
+                elif env.machines[MachineChoice.HOST].is_windows() or env.machines[MachineChoice.HOST].is_cygwin():
                     return p.with_suffix('.dll.a')
                 else:
                     return None
             if self.typ == 'py_limited_implib':
                 p = p.with_suffix(python_limited_suffix)
-                if env.machines.host.is_windows() and canonical_compiler == 'msvc':
+                if env.machines[MachineChoice.HOST].is_windows() and canonical_compiler == 'msvc':
                     return p.with_suffix('.lib')
-                elif env.machines.host.is_windows() or env.machines.host.is_cygwin():
+                elif env.machines[MachineChoice.HOST].is_windows() or env.machines[MachineChoice.HOST].is_cygwin():
                     return p.with_suffix('.dll.a')
                 else:
                     return None
@@ -209,7 +209,7 @@ class InstalledFile:
         elif self.typ in {'file', 'dir', 'link'}:
             return p
         elif self.typ == 'shared_lib':
-            if env.machines.host.is_windows() or env.machines.host.is_cygwin():
+            if env.machines[MachineChoice.HOST].is_windows() or env.machines[MachineChoice.HOST].is_cygwin():
                 # Windows only has foo.dll and foo-X.dll
                 if len(self.version) > 1:
                     return None
@@ -218,7 +218,7 @@ class InstalledFile:
                 return p.with_suffix('.dll')
 
             p = p.with_name(f'lib{p.name}')
-            if env.machines.host.is_darwin():
+            if env.machines[MachineChoice.HOST].is_darwin():
                 # MacOS only has libfoo.dylib and libfoo.X.dylib
                 if len(self.version) > 1:
                     return None
@@ -236,19 +236,19 @@ class InstalledFile:
         elif self.typ == 'exe':
             if 'mwcc' in canonical_compiler:
                 return p.with_suffix('.nef')
-            elif env.machines.host.is_windows() or env.machines.host.is_cygwin():
+            elif env.machines[MachineChoice.HOST].is_windows() or env.machines[MachineChoice.HOST].is_cygwin():
                 return p.with_suffix('.exe')
         elif self.typ == 'pdb':
             if self.version:
                 p = p.with_name('{}-{}'.format(p.name, self.version[0]))
             return p.with_suffix('.pdb') if has_pdb else None
         elif self.typ in {'implib', 'implibempty'}:
-            if env.machines.host.is_windows() and canonical_compiler == 'msvc':
+            if env.machines[MachineChoice.HOST].is_windows() and canonical_compiler == 'msvc':
                 # only MSVC doesn't generate empty implibs
                 if self.typ == 'implibempty' and compiler.get_id() == 'msvc':
                     return None
                 return p.parent / (re.sub(r'^lib', '', p.name) + '.lib')
-            elif env.machines.host.is_windows() or env.machines.host.is_cygwin():
+            elif env.machines[MachineChoice.HOST].is_windows() or env.machines[MachineChoice.HOST].is_cygwin():
                 return p.with_suffix('.dll.a')
             else:
                 return None
@@ -326,7 +326,7 @@ do_debug = under_ci or print_debug
 no_meson_log_msg = 'No meson-log.txt found.'
 
 compiler_id_map: T.Dict[str, str]  = {}
-all_compilers: mesonlib.PerMachine[T.Dict[Language, T.Optional[compilers.Compiler]]] = mesonlib.PerMachine({}, {})
+all_compilers: T.Dict[MachineChoice, T.Dict[Language, T.Optional[compilers.Compiler]]] = {MachineChoice.BUILD: {}, MachineChoice.HOST: {}}
 tool_vers_map:   T.Dict[str, str]  = {}
 
 compile_commands:   T.List[str]
@@ -368,14 +368,14 @@ def setup_commands(optbackend: str) -> None:
 # TODO try to eliminate or at least reduce this function
 def platform_fix_name(fname: str, canonical_compiler: str, env: environment.Environment) -> str:
     if '?lib' in fname:
-        if env.machines.host.is_windows() and canonical_compiler == 'msvc':
+        if env.machines[MachineChoice.HOST].is_windows() and canonical_compiler == 'msvc':
             fname = re.sub(r'lib/\?lib(.*)$', r'bin/\1', fname)
             fname = re.sub(r'/\?lib/', r'/bin/', fname)
-        elif env.machines.host.is_windows():
+        elif env.machines[MachineChoice.HOST].is_windows():
             fname = re.sub(r'lib/\?lib(.*)$', r'bin/lib\1', fname)
             fname = re.sub(r'\?lib(.*)\.dll$', r'lib\1.dll', fname)
             fname = re.sub(r'/\?lib/', r'/bin/', fname)
-        elif env.machines.host.is_cygwin():
+        elif env.machines[MachineChoice.HOST].is_cygwin():
             fname = re.sub(r'lib/\?lib(.*)\.so$', r'bin/cyg\1.dll', fname)
             fname = re.sub(r'lib/\?lib(.*)$', r'bin/cyg\1', fname)
             fname = re.sub(r'\?lib(.*)\.dll$', r'cyg\1.dll', fname)
@@ -384,20 +384,20 @@ def platform_fix_name(fname: str, canonical_compiler: str, env: environment.Envi
             fname = re.sub(r'\?lib', 'lib', fname)
 
     if fname.endswith('?so'):
-        if env.machines.host.is_windows() and canonical_compiler == 'msvc':
+        if env.machines[MachineChoice.HOST].is_windows() and canonical_compiler == 'msvc':
             fname = re.sub(r'lib/([^/]*)\?so$', r'bin/\1.dll', fname)
             fname = re.sub(r'/(?:lib|)([^/]*?)\?so$', r'/\1.dll', fname)
             return fname
-        elif env.machines.host.is_windows():
+        elif env.machines[MachineChoice.HOST].is_windows():
             fname = re.sub(r'lib/([^/]*)\?so$', r'bin/\1.dll', fname)
             fname = re.sub(r'/([^/]*?)\?so$', r'/\1.dll', fname)
             return fname
-        elif env.machines.host.is_cygwin():
+        elif env.machines[MachineChoice.HOST].is_cygwin():
             fname = re.sub(r'lib/([^/]*)\?so$', r'bin/\1.dll', fname)
             fname = re.sub(r'/lib([^/]*?)\?so$', r'/cyg\1.dll', fname)
             fname = re.sub(r'/([^/]*?)\?so$', r'/\1.dll', fname)
             return fname
-        elif env.machines.host.is_darwin():
+        elif env.machines[MachineChoice.HOST].is_darwin():
             return fname[:-3] + '.dylib'
         else:
             return fname[:-3] + '.so'
@@ -407,7 +407,7 @@ def platform_fix_name(fname: str, canonical_compiler: str, env: environment.Envi
 def validate_install(test: TestDef, installdir: Path, env: environment.Environment) -> str:
     ret_msg = ''
     expected_raw: T.List[Path] = []
-    c_compiler = all_compilers.host.get('c')
+    c_compiler = all_compilers[MachineChoice.HOST].get('c')
 
     # We cannot do validation without a C compiler for the host
     if c_compiler is None:
@@ -572,12 +572,11 @@ def clear_internal_caches() -> None:
     import mesonbuild.interpreterbase
     from mesonbuild.dependencies.cmake import CMakeDependency
     from mesonbuild.dependencies.pkgconfig import PkgConfigInterface
-    from mesonbuild.mesonlib import PerMachine
     mesonbuild.interpreterbase.FeatureNew.feature_registry = {}
-    CMakeDependency.class_cmakeinfo = PerMachine(None, None)
-    PkgConfigInterface.class_impl = PerMachine({}, {})
-    PkgConfigInterface.class_cli_impl = PerMachine({}, {})
-    PkgConfigInterface.pkg_bin_per_machine = PerMachine(None, None)
+    CMakeDependency.class_cmakeinfo.clear()
+    PkgConfigInterface.class_impl.clear()
+    PkgConfigInterface.class_cli_impl.clear()
+    PkgConfigInterface.pkg_bin_per_machine.clear()
 
 
 def run_test_inprocess(testdir: str) -> T.Tuple[int, str, str, str]:
@@ -649,7 +648,7 @@ class GlobalState(T.NamedTuple):
     backend:      'Backend'
     backend_flags: T.List[str]
 
-    all_compilers: mesonlib.PerMachine[T.Dict[Language, T.Optional[compilers.Compiler]]] = mesonlib.PerMachine({}, {})
+    all_compilers: T.Dict[MachineChoice, T.Dict[Language, T.Optional[compilers.Compiler]]] = {MachineChoice.BUILD: {}, MachineChoice.HOST: {}}
 
 def run_test(test: TestDef,
              extra_args: T.List[str],
@@ -824,10 +823,10 @@ def _skip_keys(test_def: T.Dict) -> T.Tuple[bool, bool]:
         mesonenv = environment.Environment('', '', get_fake_options('/'))
         for skip_os in test_def['expect_skip_on_os']:
             if skip_os.startswith('!'):
-                if mesonenv.machines.host.system != skip_os[1:]:
+                if mesonenv.machines[MachineChoice.HOST].system != skip_os[1:]:
                     skip_expected = True
             else:
-                if mesonenv.machines.host.system == skip_os:
+                if mesonenv.machines[MachineChoice.HOST].system == skip_os:
                     skip_expected = True
 
     # Skip if environment variable is present
@@ -982,7 +981,7 @@ def gather_tests(testdir: Path, category: TestCategory, only: T.List[str]) -> T.
 
 
 def have_java() -> bool:
-    return all_compilers.host['java'] is not None and shutil.which('java') is not None
+    return all_compilers[MachineChoice.HOST]['java'] is not None and shutil.which('java') is not None
 
 def skip_dont_care(t: TestDef) -> bool:
     # Everything is optional when not running on CI
@@ -1003,7 +1002,7 @@ def skip_csharp(backend: Backend) -> bool:
         return True
     if not shutil.which('resgen'):
         return True
-    comp = all_compilers.host['cs']
+    comp = all_compilers[MachineChoice.HOST]['cs']
     if comp is None:
         return True
     if comp.id == 'mono':
@@ -1070,16 +1069,16 @@ def detect_tests_to_run(only: T.Dict[str, T.List[str]], use_tmp: bool) -> T.List
         TestCategory('platform-android', 'android', not mesonlib.is_android()),
         TestCategory('java', 'java', backend is not Backend.ninja or not have_java()),
         TestCategory('C#', 'csharp', skip_csharp(backend)),
-        TestCategory('vala', 'vala', backend is not Backend.ninja or all_compilers.host['vala'] is None),
-        TestCategory('cython', 'cython', backend is not Backend.ninja or all_compilers.host['cython'] is None),
-        TestCategory('rust', 'rust', backend is not Backend.ninja or all_compilers.host['rust'] is None),
-        TestCategory('d', 'd', backend is not Backend.ninja or all_compilers.host['d'] is None),
-        TestCategory('objective c', 'objc', backend not in (Backend.ninja, Backend.xcode) or all_compilers.host['objc'] is None),
-        TestCategory('objective c++', 'objcpp', backend not in (Backend.ninja, Backend.xcode) or all_compilers.host['objcpp'] is None),
-        TestCategory('fortran', 'fortran', backend is not Backend.ninja or all_compilers.host['fortran'] is None),
-        TestCategory('swift', 'swift', backend not in (Backend.ninja, Backend.xcode) or all_compilers.host['swift'] is None),
+        TestCategory('vala', 'vala', backend is not Backend.ninja or all_compilers[MachineChoice.HOST]['vala'] is None),
+        TestCategory('cython', 'cython', backend is not Backend.ninja or all_compilers[MachineChoice.HOST]['cython'] is None),
+        TestCategory('rust', 'rust', backend is not Backend.ninja or all_compilers[MachineChoice.HOST]['rust'] is None),
+        TestCategory('d', 'd', backend is not Backend.ninja or all_compilers[MachineChoice.HOST]['d'] is None),
+        TestCategory('objective c', 'objc', backend not in (Backend.ninja, Backend.xcode) or all_compilers[MachineChoice.HOST]['objc'] is None),
+        TestCategory('objective c++', 'objcpp', backend not in (Backend.ninja, Backend.xcode) or all_compilers[MachineChoice.HOST]['objcpp'] is None),
+        TestCategory('fortran', 'fortran', backend is not Backend.ninja or all_compilers[MachineChoice.HOST]['fortran'] is None),
+        TestCategory('swift', 'swift', backend not in (Backend.ninja, Backend.xcode) or all_compilers[MachineChoice.HOST]['swift'] is None),
         # CUDA tests on Windows: use Ninja backend:  python run_project_tests.py --only cuda --backend ninja
-        TestCategory('cuda', 'cuda', backend not in (Backend.ninja, Backend.xcode) or all_compilers.host['cuda'] is None),
+        TestCategory('cuda', 'cuda', backend not in (Backend.ninja, Backend.xcode) or all_compilers[MachineChoice.HOST]['cuda'] is None),
         TestCategory('python3', 'python3', backend is not Backend.ninja or 'python3' not in sys.executable),
         TestCategory('python', 'python'),
         TestCategory('fpga', 'fpga', shutil.which('yosys') is None),
@@ -1475,7 +1474,7 @@ def detect_system_compiler(options: 'CompilerArgumentType') -> None:
                 all_compilers[machine][lang] = comp
 
     print_compilers(MachineChoice.HOST)
-    if all_compilers.build:
+    if all_compilers[MachineChoice.BUILD]:
         print_compilers(MachineChoice.BUILD)
 
 

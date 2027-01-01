@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from .base import ExternalDependency, DependencyException, DependencyTypeName
-from ..mesonlib import is_windows, MesonException, PerMachine
+from ..mesonlib import is_windows, MesonException
 from ..cmake import CMakeExecutor, CMakeTraceParser, CMakeException, CMakeToolchain, CMakeExecScope, check_cmake_args, resolve_cmake_trace_targets, cmake_is_debug
 from .. import mlog
 import importlib.resources
@@ -21,6 +21,7 @@ if T.TYPE_CHECKING:
     from ..cmake import CMakeTarget
     from ..environment import Environment
     from ..envconfig import MachineInfo
+    from ..mesonlib import MachineChoice
     from ..interpreter.type_checking import PkgConfigDefineType
     from .base import DependencyObjectKWs
 
@@ -33,7 +34,7 @@ class CMakeInfo(T.NamedTuple):
 class CMakeDependency(ExternalDependency):
     # The class's copy of the CMake path. Avoids having to search for it
     # multiple times in the same Meson invocation.
-    class_cmakeinfo: PerMachine[T.Optional[CMakeInfo]] = PerMachine(None, None)
+    class_cmakeinfo: T.Dict[MachineChoice, T.Optional[CMakeInfo]] = {}
     # Version string for the minimum CMake version
     class_cmake_version = '>=3.4'
     # CMake generators to try (empty for no generator)
@@ -117,7 +118,7 @@ class CMakeDependency(ExternalDependency):
 
         cm_args = kwargs.get('cmake_args', [])
         cm_args = check_cmake_args(cm_args)
-        if CMakeDependency.class_cmakeinfo[self.for_machine] is None:
+        if CMakeDependency.class_cmakeinfo.get(self.for_machine) is None:
             CMakeDependency.class_cmakeinfo[self.for_machine] = self._get_cmake_info(cm_args)
         cmakeinfo = CMakeDependency.class_cmakeinfo[self.for_machine]
         if cmakeinfo is None:

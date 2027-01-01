@@ -44,7 +44,7 @@ class Python3Module(ExtensionModule):
         kw_types=_MOD_KWARGS,
     )
     def extension_module(self, state: ModuleState, args: T.Tuple[str, T.List[BuildTargetSource]], kwargs: SharedModuleKW) -> SharedModule:
-        host_system = state.environment.machines.host.system
+        host_system = state.environment.machines[state.machine_map.host].system
         if host_system == 'darwin':
             # Default suffix is 'dylib' but Python does not use it for extensions.
             suffix = 'so'

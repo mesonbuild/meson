@@ -11,7 +11,7 @@ import typing as T
 
 from . import build, cmdline, coredata, environment, interpreter, mesonlib, mintro, mlog
 from .dependencies import Dependency
-from .mesonlib import MesonException, MachineChoice
+from .mesonlib import MesonException
 from .interpreterbase import ObjectHolder
 from .options import OptionKey
 
@@ -19,7 +19,7 @@ if T.TYPE_CHECKING:
     from typing_extensions import Protocol
     from .cmdline import SharedCMDOptions
     from .interpreter import SubprojectHolder
-    from .mesonlib import PerMachine
+    from .mesonlib import MachineChoice
 
     class CMDOptions(SharedCMDOptions, Protocol):
 
@@ -204,11 +204,11 @@ class MesonApp:
             return self._generate(env, capture, vslite_ctx)
 
     def check_unused_options(self, coredata: 'coredata.CoreData', cmd_line_options: T.Dict[OptionKey, str],
-                             all_subprojects: PerMachine[T.Dict[str, SubprojectHolder]]) -> None:
+                             all_subprojects: T.Dict[MachineChoice, T.Dict[str, SubprojectHolder]]) -> None:
         errlist: T.List[str] = []
         known_subprojects: T.Set[str] = set()
-        for m in MachineChoice:
-            known_subprojects.update((name for name, obj in all_subprojects[m].items() if obj.found()))
+        for subprojects in all_subprojects.values():
+            known_subprojects.update((name for name, obj in subprojects.items() if obj.found()))
         for opt in cmd_line_options:
             # Accept options that exist or could appear in subsequent reconfigurations,
             # including options for subprojects that were not used
@@ -252,12 +252,12 @@ class MesonApp:
         # even to write `T.Callable[[*mlog.TV_Loggable], None]`
         logger_fun = T.cast('T.Callable[[mlog.TV_Loggable, mlog.TV_Loggable], None]',
                             (mlog.log if env.is_cross_build() else mlog.debug))
-        logger_fun('Build machine cpu family:', mlog.bold(env.machines.build.cpu_family))
-        logger_fun('Build machine cpu:', mlog.bold(env.machines.build.cpu))
-        mlog.log('Host machine cpu family:', mlog.bold(env.machines.host.cpu_family))
-        mlog.log('Host machine cpu:', mlog.bold(env.machines.host.cpu))
-        logger_fun('Target machine cpu family:', mlog.bold(env.machines.target.cpu_family))
-        logger_fun('Target machine cpu:', mlog.bold(env.machines.target.cpu))
+        logger_fun('Build machine cpu family:', mlog.bold(env.machines[env.machine_map.build].cpu_family))
+        logger_fun('Build machine cpu:', mlog.bold(env.machines[env.machine_map.build].cpu))
+        mlog.log('Host machine cpu family:', mlog.bold(env.machines[env.machine_map.host].cpu_family))
+        mlog.log('Host machine cpu:', mlog.bold(env.machines[env.machine_map.host].cpu))
+        logger_fun('Target machine cpu family:', mlog.bold(env.machines[env.machine_map.target].cpu_family))
+        logger_fun('Target machine cpu:', mlog.bold(env.machines[env.machine_map.target].cpu))
         try:
             if self.options.profile:
                 fname = os.path.join(self.build_dir, 'meson-logs', 'profile-interpreter.log')

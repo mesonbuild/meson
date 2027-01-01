@@ -223,6 +223,7 @@ class IntrospectionInterpreter(AstInterpreter):
         return UnknownValue()
 
     def _add_languages(self, raw_langs: T.List[TYPE_var], required: T.Union[bool, UnknownValue], for_machine: MachineChoice) -> None:
+        for_machine = self.environment.machine_map[for_machine]
         langs: T.List[Language] = []
         for l in self.flatten_args_hack(raw_langs):
             # we need to call .lower() here because `project('foo', 'CpP')` is valid.
@@ -305,7 +306,8 @@ class IntrospectionInterpreter(AstInterpreter):
                 assert extraf_nodes is None
                 extraf_nodes = v
 
-        for_machine = MachineChoice.BUILD if kwargs.get('native', False) else MachineChoice.HOST
+        for_machine = self.environment.machine_map[
+            MachineChoice.BUILD if kwargs.get('native', False) else MachineChoice.HOST]
 
         # Make sure nothing can crash when creating the build class
         _kwargs_reduced = {k: v for k, v in kwargs.items() if k in _TARGET_KWARGS[targetclass.typename] and k in {'install', 'build_by_default', 'build_always', 'name_prefix'}}

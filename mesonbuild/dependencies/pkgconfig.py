@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from .base import ExternalDependency, DependencyException, sort_libpaths, DependencyTypeName
-from ..mesonlib import (as_posix, EnvironmentVariables, OrderedSet, PerMachine, Popen_safe, Popen_safe_logged,
+from ..mesonlib import (as_posix, EnvironmentVariables, OrderedSet, Popen_safe, Popen_safe_logged,
                         MachineChoice, join_args, MesonException, path_has_root)
 from ..options import OptionKey
 from ..programs import find_external_program, ExternalProgram
@@ -30,13 +30,13 @@ class PkgConfigInterface:
     '''Base class wrapping a pkg-config implementation'''
 
     # keyed on machine and extra_paths
-    class_impl: PerMachine[T.Dict[T.Optional[T.Tuple[str, ...]], T.Union[Literal[False], T.Optional[PkgConfigInterface]]]] = PerMachine({}, {})
-    class_cli_impl: PerMachine[T.Dict[T.Optional[T.Tuple[str, ...]], T.Union[Literal[False], T.Optional[PkgConfigCLI]]]] = PerMachine({}, {})
-    pkg_bin_per_machine: PerMachine[T.Optional[ExternalProgram]] = PerMachine(None, None)
+    class_impl: T.Dict[MachineChoice, T.Dict[T.Optional[T.Tuple[str, ...]], T.Union[Literal[False], T.Optional[PkgConfigInterface]]]] = {}
+    class_cli_impl: T.Dict[MachineChoice, T.Dict[T.Optional[T.Tuple[str, ...]], T.Union[Literal[False], T.Optional[PkgConfigCLI]]]] = {}
+    pkg_bin_per_machine: T.Dict[MachineChoice, ExternalProgram] = {}
 
     @staticmethod
     def set_program_override(pkg_bin: ExternalProgram, for_machine: MachineChoice) -> None:
-        if PkgConfigInterface.class_impl[for_machine]:
+        if PkgConfigInterface.class_impl.get(for_machine):
             raise MesonException(f'Tried to override pkg-config for machine {for_machine} but it was already initialized.\n'
                                  'pkg-config must be overridden before it\'s used.')
         PkgConfigInterface.pkg_bin_per_machine[for_machine] = pkg_bin
@@ -46,14 +46,15 @@ class PkgConfigInterface:
                  extra_paths: T.Optional[T.List[str]] = None) -> T.Optional[PkgConfigInterface]:
         '''Return a pkg-config implementation singleton'''
         extra_paths_key = tuple(extra_paths) if extra_paths is not None else None
-        impl = PkgConfigInterface.class_impl[for_machine].get(extra_paths_key, False)
+        impls = PkgConfigInterface.class_impl.setdefault(for_machine, {})
+        impl = impls.get(extra_paths_key, False)
         if impl is False:
-            impl = PkgConfigCLI(env, for_machine, silent, PkgConfigInterface.pkg_bin_per_machine[for_machine], extra_paths)
+            impl = PkgConfigCLI(env, for_machine, silent, PkgConfigInterface.pkg_bin_per_machine.get(for_machine), extra_paths)
             if not impl.found():
                 impl = None
             if not impl and not silent:
                 mlog.log('Found pkg-config:', mlog.red('NO'))
-            PkgConfigInterface.class_impl[for_machine][extra_paths_key] = impl
+            impls[extra_paths_key] = impl
         return impl
 
     @staticmethod
@@ -68,12 +69,13 @@ class PkgConfigInterface:
         impl = PkgConfigInterface.instance(env, for_machine, silent)
         if impl and not isinstance(impl, PkgConfigCLI):
             extra_paths_key = tuple(extra_paths) if extra_paths is not None else None
-            impl = PkgConfigInterface.class_cli_impl[for_machine].get(extra_paths_key, False)
+            cli_impls = PkgConfigInterface.class_cli_impl.setdefault(for_machine, {})
+            impl = cli_impls.get(extra_paths_key, False)
             if impl is False:
-                impl = PkgConfigCLI(env, for_machine, silent, PkgConfigInterface.pkg_bin_per_machine[for_machine], extra_paths)
+                impl = PkgConfigCLI(env, for_machine, silent, PkgConfigInterface.pkg_bin_per_machine.get(for_machine), extra_paths)
                 if not impl.found():
                     impl = None
-                PkgConfigInterface.class_cli_impl[for_machine][extra_paths_key] = impl
+                cli_impls[extra_paths_key] = impl
         return T.cast('T.Optional[PkgConfigCLI]', impl) # Trust me, mypy
 
     @staticmethod
@@ -270,7 +272,7 @@ class PkgConfigCLI(PkgConfigInterface):
             return None
         except PermissionError:
             msg = f'Found pkg-config {command_as_string!r} but didn\'t have permissions to run it.'
-            if not self.env.machines.build.is_windows():
+            if not self.env.machines[self.env.machine_map.build].is_windows():
                 msg += '\n\nOn Unix-like systems this is often caused by scripts that are not executable.'
             mlog.warning(msg)
             return None
@@ -369,7 +371,7 @@ class PkgConfigDependency(ExternalDependency):
         with / like /home/foo so leave them as-is so that the user gets an
         error/warning from the compiler/linker.
         '''
-        if not self.env.machines.build.is_windows():
+        if not self.env.machines[self.env.machine_map.build].is_windows():
             return args.copy()
         converted = []
         for arg in args:

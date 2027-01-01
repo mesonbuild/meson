@@ -13,10 +13,7 @@ import sys
 from collections import OrderedDict
 import textwrap
 
-from .mesonlib import (
-    MesonException, MachineChoice, PerMachine,
-    PerMachineDefaultable,
-)
+from .mesonlib import MesonException, MachineChoice
 
 from .options import OptionKey
 
@@ -230,7 +227,11 @@ class CoreData:
         self.target_guids: T.Dict[str, str] = {}
         self.version = version
         self.cross_files = self.__load_config_files(cmd_options, scratch_dir, 'cross')
-        self.compilers: PerMachine[CompilerDict] = PerMachine(OrderedDict(), OrderedDict())
+        # Per-machine dictionaries have one entry per configured machine: there is
+        # no BUILD entry unless cross compiling, so look up the build machine
+        # through a MachineMap.
+        machines = [MachineChoice.BUILD, MachineChoice.HOST] if self.is_cross_build() else [MachineChoice.HOST]
+        self.compilers: T.Dict[MachineChoice, CompilerDict] = {m: OrderedDict() for m in machines}
         self.optstore = options.OptionStore(self.is_cross_build())
 
         # Stores the (name, hash) of the options file, The name will be either
@@ -243,17 +244,13 @@ class CoreData:
         # want to overwrite options for such subprojects.
         self.initialized_subprojects: T.Set[str] = set()
 
-        # For host == build configurations these caches should be the same.
-        self.deps: PerMachine[DependencyCache] = PerMachineDefaultable.default(
-            self.is_cross_build(),
-            DependencyCache(self.optstore, MachineChoice.BUILD),
-            DependencyCache(self.optstore, MachineChoice.HOST))
+        self.deps: T.Dict[MachineChoice, DependencyCache] = {m: DependencyCache(self.optstore, m) for m in machines}
 
         self.compiler_check_cache: T.Dict['CompilerCheckCacheKey', 'CompileResult'] = OrderedDict()
         self.run_check_cache: T.Dict['RunCheckCacheKey', 'RunResult'] = OrderedDict()
 
         # CMake cache
-        self.cmake_cache: PerMachine[CMakeStateCache] = PerMachine(CMakeStateCache(), CMakeStateCache())
+        self.cmake_cache: T.Dict[MachineChoice, CMakeStateCache] = {m: CMakeStateCache() for m in machines}
 
         # Only to print a warning if it changes between Meson invocations.
         self.config_files = self.__load_config_files(cmd_options, scratch_dir, 'native')
@@ -365,8 +362,8 @@ class CoreData:
         return self.optstore.set_from_configure_command(options.cmd_line_options)
 
     def clear_cache(self) -> None:
-        self.deps.host.clear()
-        self.deps.build.clear()
+        for cache in self.deps.values():
+            cache.clear()
         self.compiler_check_cache.clear()
         self.run_check_cache.clear()
 

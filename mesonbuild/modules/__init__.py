@@ -55,8 +55,8 @@ class ModuleState:
         self.data = interpreter.build.data
         self.headers = interpreter.build.get_headers()
         self.man = interpreter.build.get_man()
-        self.global_args = interpreter.build.global_args.host
-        self.project_args = interpreter.current_build_project().project_args.host
+        self.global_args = interpreter.build.global_args[MachineChoice.HOST]
+        self.project_args = interpreter.current_build_project().project_args[MachineChoice.HOST]
         self.current_node = interpreter.current_node
         self.machine_map = interpreter.build.machine_map
         self.current_build_project = interpreter.current_build_project()
@@ -92,7 +92,7 @@ class ModuleState:
     def find_tool(self, name: str, depname: str, varname: str, required: bool = True,
                   wanted: T.Optional[str] = None, native: bool = True) -> Program:
         # Look in overrides in case it's built as subproject
-        for_machine = MachineChoice.BUILD if native else MachineChoice.HOST
+        for_machine = self.machine_map.build if native else MachineChoice.HOST
         progobj = self._interpreter.program_from_overrides([name], for_machine, [])
         if progobj is not None:
             return progobj

@@ -12,7 +12,7 @@ from mesonbuild.compilers import detect_compiler_for
 from mesonbuild.interpreterbase.decorators import (
     ContainerTypeInfo, FeatureDeprecated, FeatureNew, KwargInfo, TypedArgs,
 )
-from mesonbuild.mesonlib import version_compare, MachineChoice
+from mesonbuild.mesonlib import version_compare
 from . import NewExtensionModule, ModuleReturnValue, ModuleInfo
 from ..interpreter.type_checking import TGT_VARG, NoneType
 
@@ -33,9 +33,11 @@ class JavaModule(NewExtensionModule):
         })
 
     def __get_java_compiler(self, state: ModuleState) -> Compiler:
-        if 'java' not in state.environment.coredata.compilers[MachineChoice.BUILD]:
-            detect_compiler_for(state.environment, 'java', MachineChoice.BUILD, False, state.subproject)
-        return state.environment.coredata.compilers[MachineChoice.BUILD]['java']
+        for_machine = state.machine_map.build
+        compilers = state.environment.coredata.compilers[for_machine]
+        if 'java' not in compilers:
+            detect_compiler_for(state.environment, 'java', for_machine, False, state.subproject)
+        return compilers['java']
 
     @FeatureNew('java.generate_native_headers', '0.62.0')
     @FeatureDeprecated('java.generate_native_headers', '1.0.0')

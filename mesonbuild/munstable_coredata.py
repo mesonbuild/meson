@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from . import coredata as cdata
 from .environment import Environment, EmptyCMDOptions
-from .mesonlib import MachineChoice
 from .options import OptionKey
 import typing as T
 
@@ -99,10 +98,10 @@ def run(options: Arguments) -> int:
             if v:
                 print('Native File: ' + ' '.join(v))
         elif k == 'compilers':
-            for for_machine in MachineChoice:
+            for for_machine, comps in v.items():
                 print('Cached {} machine compilers:'.format(
                     for_machine.get_lower_case_name()))
-                dump_compilers(v[for_machine])
+                dump_compilers(comps)
         elif k == 'deps':
             def print_dep(dep_key: TV_DepID, dep: dependencies.Dependency) -> None:
                 print('  ' + str(dep_key[0][1]) + ": ")
@@ -112,8 +111,8 @@ def run(options: Arguments) -> int:
                     print('      sources: ' + repr(dep.get_sources()))
                 print('      version: ' + repr(dep.get_version()))
 
-            for for_machine in iter(MachineChoice):
-                items_list = sorted(v[for_machine].items())
+            for for_machine, cache in v.items():
+                items_list = sorted(cache.items())
                 if items_list:
                     print(f'Cached dependencies for {for_machine.get_lower_case_name()} machine')
                     for dep_key, deps in items_list:

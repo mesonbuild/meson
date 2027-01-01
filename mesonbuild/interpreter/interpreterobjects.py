@@ -983,7 +983,7 @@ class BuildTargetHolder(ObjectHolder[_BuildTarget]):
         return self.held_object
 
     def is_cross(self) -> bool:
-        return not self._target_object.environment.machines.matches_build_machine(self._target_object.for_machine)
+        return not self._target_object.environment.matches_build_machine(self._target_object.for_machine)
 
     @TypedArgs('BuildTarget.found')
     @InterpreterObject.method('found')

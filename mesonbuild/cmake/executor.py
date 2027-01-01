@@ -10,7 +10,7 @@ import re
 import os
 
 from .. import mlog
-from ..mesonlib import PerMachine, Popen_safe, version_compare, is_windows
+from ..mesonlib import Popen_safe, version_compare, is_windows
 from ..options import OptionKey
 from ..programs import find_external_program, NonExistingExternalProgram
 
@@ -27,8 +27,8 @@ if T.TYPE_CHECKING:
 class CMakeExecutor:
     # The class's copy of the CMake path. Avoids having to search for it
     # multiple times in the same Meson invocation.
-    class_cmakebin: PerMachine[T.Optional[ExternalProgram]] = PerMachine(None, None)
-    class_cmakevers: PerMachine[T.Optional[str]] = PerMachine(None, None)
+    class_cmakebin: T.Dict[MachineChoice, ExternalProgram] = {}
+    class_cmakevers: T.Dict[MachineChoice, T.Optional[str]] = {}
     class_cmake_cache: T.Dict[T.Any, TYPE_result] = {}
 
     def __init__(self, environment: 'Environment', version: str, for_machine: MachineChoice, silent: bool = False):
@@ -62,14 +62,12 @@ class CMakeExecutor:
     def find_cmake_binary(self, environment: 'Environment', silent: bool = False) -> T.Tuple[T.Optional['ExternalProgram'], T.Optional[str]]:
         # Only search for CMake the first time and store the result in the class
         # definition
-        if isinstance(CMakeExecutor.class_cmakebin[self.for_machine], NonExistingExternalProgram):
+        if isinstance(CMakeExecutor.class_cmakebin.get(self.for_machine), NonExistingExternalProgram):
             mlog.debug(f'CMake binary for {self.for_machine} is cached as not found')
             return None, None
-        elif CMakeExecutor.class_cmakebin[self.for_machine] is not None:
+        elif self.for_machine in CMakeExecutor.class_cmakebin:
             mlog.debug(f'CMake binary for {self.for_machine} is cached.')
         else:
-            assert CMakeExecutor.class_cmakebin[self.for_machine] is None
-
             mlog.debug(f'CMake binary for {self.for_machine} is not cached')
             for potential_cmakebin in find_external_program(
                     environment, self.for_machine, 'cmake', 'CMake',

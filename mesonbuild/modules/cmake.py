@@ -36,7 +36,6 @@ if T.TYPE_CHECKING:
     from . import ModuleState
     from ..cmake.common import SingleTargetOptions
     from ..dependencies.base import IncludeType
-    from ..environment import Environment
     from ..interpreter import Interpreter, kwargs
     from ..interpreterbase import TYPE_kwargs, TYPE_var, InterpreterObject
 
@@ -256,8 +255,8 @@ class CmakeModule(ExtensionModule):
             'subproject_options': self.subproject_options,
         })
 
-    def detect_voidp_size(self, env: Environment) -> int:
-        compilers = env.coredata.compilers.host
+    def detect_voidp_size(self, state: ModuleState) -> int:
+        compilers = state.environment.coredata.compilers[state.machine_map.host]
         compiler = compilers.get('c', None)
         if not compiler:
             compiler = compilers.get('cpp', None)
@@ -332,7 +331,7 @@ class CmakeModule(ExtensionModule):
 
         conf: T.Dict[str, T.Union[str, bool, int]] = {
             'CVF_VERSION': version,
-            'CMAKE_SIZEOF_VOID_P': str(self.detect_voidp_size(state.environment)),
+            'CMAKE_SIZEOF_VOID_P': str(self.detect_voidp_size(state)),
             'CVF_ARCH_INDEPENDENT': arch_independent,
         }
         mesonlib.do_conf_file(template_file, version_file, build.ConfigurationData(conf), 'meson')

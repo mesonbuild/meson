@@ -139,9 +139,9 @@ def _get_compilers(env: 'Environment', lang: str, for_machine: MachineChoice,
         # Return value has to be a list of compiler 'choices'
         compilers = [comp]
     else:
-        if not env.machines.matches_build_machine(for_machine):
+        if not env.matches_build_machine(for_machine):
             if allow_build_machine:
-                return _get_compilers(env, lang, MachineChoice.BUILD)
+                return _get_compilers(env, lang, env.machine_map.build)
             raise EnvironmentException(f'{lang!r} compiler binary not defined in cross file [binaries] section')
         compilers = [[x] for x in defaults[lang]]
         ccache = BinaryTable.detect_compiler_cache()
@@ -178,7 +178,7 @@ def detect_static_linker(env: 'Environment', compiler: Compiler) -> StaticLinker
         # the build machine's archiver.  That often works because GNU ar is
         # often built to support multiple ELF or PE objects and LLVM tools are
         # multi-target, but it may also fail silently.  Warn just to be safe.
-        if not env.machines.matches_build_machine(compiler.for_machine):
+        if not env.matches_build_machine(compiler.for_machine):
             mlog.warning("No 'ar' binary in the cross file [binaries] section, "
                          "falling back to the build machine's archiver",
                          once=True, fatal=False)
@@ -1098,7 +1098,7 @@ def detect_cs_compiler(env: 'Environment', for_machine: MachineChoice) -> Compil
 def detect_cython_compiler(env: 'Environment', for_machine: MachineChoice) -> Compiler:
     """Search for a cython compiler."""
     from .cython import CythonCompiler
-    compilers, _ = _get_compilers(env, 'cython', MachineChoice.BUILD)
+    compilers, _ = _get_compilers(env, 'cython', env.machine_map.build)
 
     popen_exceptions: T.Dict[str, Exception] = {}
     for comp in compilers:

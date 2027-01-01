@@ -795,7 +795,7 @@ class DiaSDKSystemDependency(SystemDependency):
         super().__init__(name, environment, kwargs)
         self.is_found = False
 
-        compilers = environment.coredata.compilers.host
+        compilers = environment.coredata.compilers[self.for_machine]
         if 'cpp' in compilers:
             compiler = compilers['cpp']
         elif 'c' in compilers:
@@ -808,7 +808,7 @@ class DiaSDKSystemDependency(SystemDependency):
             raise DependencyException('DIA SDK is only supported with Microsoft Visual Studio compilers')
 
         cpu_translate = {'arm': 'arm', 'aarch64': 'arm64', 'x86': '.', 'x86_64': 'amd64'}
-        cpu_family = environment.machines.host.cpu_family
+        cpu_family = environment.machines[self.for_machine].cpu_family
         cpu = cpu_translate.get(cpu_family)
         if cpu is None:
             raise DependencyException(f'DIA SDK is not supported for "{cpu_family}" architecture')

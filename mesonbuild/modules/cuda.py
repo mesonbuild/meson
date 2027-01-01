@@ -241,7 +241,7 @@ class CudaModule(NewExtensionModule):
         cuda_version = args[0]
 
         for d in _DRIVER_TABLE_VERSION:
-            driver_version = d.compare(cuda_version, state.environment.machines.host.system)
+            driver_version = d.compare(cuda_version, state.environment.machines[state.machine_map.host].system)
             if driver_version is not None:
                 return driver_version
         return 'unknown'

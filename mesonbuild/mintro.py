@@ -317,11 +317,12 @@ def list_buildsystem_files(coredata: cdata.CoreData, builddata: build.Build, bac
     filelist = [mesonlib.as_posix(src_dir, x) for x in builddata.def_files]
     return filelist
 
-def list_compilers(coredata: cdata.CoreData, builddata: build.Build, backend: backends.Backend) -> T.Dict[str, T.Dict[str, T.Dict[str, str]]]:
-    compilers: T.Dict[str, T.Dict[str, T.Dict[str, str]]] = {}
-    for machine in ('host', 'build'):
+def list_compilers(coredata: cdata.CoreData, builddata: build.Build, backend: backends.Backend) -> T.Dict[str, T.Dict[str, T.Dict[str, T.Union[str, T.Sequence[str]]]]]:
+    compilers: T.Dict[str, T.Dict[str, T.Dict[str, T.Union[str, T.Sequence[str]]]]] = {}
+    machine_map = builddata.environment.machine_map
+    for machine, for_machine in (('host', machine_map.host), ('build', machine_map.build)):
         compilers[machine] = {}
-        for language, compiler in getattr(coredata.compilers, machine).items():
+        for language, compiler in coredata.compilers[for_machine].items():
             compilers[machine][language] = {
                 'id': compiler.get_id(),
                 'exelist': compiler.get_exelist(),
@@ -375,7 +376,7 @@ def list_deps(coredata: cdata.CoreData, builddata: build.Build, backend: backend
             'meson_variables': d.meson_variables,
         }
 
-    for d in coredata.deps.host.values():
+    for d in coredata.deps[builddata.environment.machine_map.host].values():
         if d.found():
             result[d.name] = _create_result(d)
 
@@ -410,7 +411,7 @@ def list_benchmarks(coredata: cdata.CoreData, builddata: build.Build, backend: b
 def list_machines(coredata: cdata.CoreData, builddata: build.Build, backend: backends.Backend) -> T.Dict[str, T.Dict[str, T.Union[str, bool]]]:
     machines: T.Dict[str, T.Dict[str, T.Union[str, bool]]] = {}
     for m in ('host', 'build', 'target'):
-        machine = getattr(builddata.environment.machines, m)
+        machine = builddata.environment.machines[getattr(builddata.environment.machine_map, m)]
         machines[m] = dataclasses.asdict(machine)
         machines[m]['is_64_bit'] = machine.is_64_bit
         machines[m]['exe_suffix'] = machine.get_exe_suffix()
@@ -430,8 +431,9 @@ def list_projinfo(coredata: cdata.CoreData, builddata: build.Build, backend: bac
 
     subprojects = []
     seen = set([''])
-    for k, build_proj in itertools.chain(builddata.projects.host.items(),
-                                         builddata.projects.build.items()):
+    machine_map = builddata.environment.machine_map
+    for k, build_proj in itertools.chain(builddata.projects[machine_map.host].items(),
+                                         builddata.projects[machine_map.build].items()):
         if k in seen:
             continue
         seen.add(k)

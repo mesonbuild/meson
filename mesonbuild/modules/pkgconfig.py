@@ -566,7 +566,7 @@ class PkgConfigModule(NewExtensionModule):
             prefix = PurePath(state.environment.get_build_dir())
             srcdir = PurePath(state.environment.get_source_dir())
         else:
-            pure_path_class = state.environment.machines.host.pure_path_class
+            pure_path_class = state.environment.machines[state.environment.machine_map.host].pure_path_class
             outdir = state.environment.scratch_dir
             prefix = pure_path_class(_as_str(coredata.optstore.get_value_for(OptionKey('prefix'))))
             if pkgroot:
@@ -780,7 +780,7 @@ class PkgConfigModule(NewExtensionModule):
 
         dversions = kwargs['d_module_versions']
         if dversions:
-            compiler = state.environment.coredata.compilers.host.get('d')
+            compiler = state.environment.coredata.compilers[state.machine_map.host].get('d')
             if compiler:
                 deps.add_cflags(compiler.get_feature_args(
                     {'versions': dversions, 'import_dirs': [], 'debug': [], 'unittest': False}, None))
@@ -806,7 +806,7 @@ class PkgConfigModule(NewExtensionModule):
         if isinstance(pkgroot, OptionString):
             pkgroot_name = pkgroot.optname
         if pkgroot is None:
-            m = state.environment.machines.host
+            m = state.environment.machines[state.environment.machine_map.host]
             if m.is_freebsd():
                 pkgroot = os.path.join(_as_str(state.environment.coredata.optstore.get_value_for(OptionKey('prefix'))), 'libdata', 'pkgconfig')
                 pkgroot_name = os.path.join('{prefix}', 'libdata', 'pkgconfig')

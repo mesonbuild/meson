@@ -436,14 +436,15 @@ class CLikeCompiler(Compiler):
                 return guess
 
         # Try to expand the expression and evaluate it on the build machines compiler
-        if self.language in self.environment.coredata.compilers.build:
+        build_compilers = self.environment.coredata.compilers[self.environment.machine_map.build]
+        if self.language in build_compilers:
             try:
                 expanded, _ = self.get_define(expression, prefix, extra_args, dependencies, False)
                 evaluate_expanded = f'''
                 #include <stdio.h>
                 #include <stdint.h>
                 int main(void) {{ int expression = {expanded}; printf("%d", expression); return 0; }}'''
-                run = self.environment.coredata.compilers.build[self.language].run(evaluate_expanded)
+                run = build_compilers[self.language].run(evaluate_expanded)
                 if run and run.compiled and run.returncode == 0:
                     if self._compile_int(f'{expression} == {run.stdout}', prefix, extra_args, dependencies):
                         return int(run.stdout)
@@ -765,7 +766,7 @@ class CLikeCompiler(Compiler):
         varname = 'has function ' + funcname
         varname = varname.replace(' ', '_')
         if self.is_cross:
-            val = self.environment.properties.host.get(varname, None)
+            val = self.environment.properties[self.for_machine].get(varname, None)
             if val is not None:
                 if isinstance(val, bool):
                     return val, False
@@ -1095,11 +1096,12 @@ class CLikeCompiler(Compiler):
         for p in paths:
             if os.path.isfile(p):
 
-                if env.machines.host.is_darwin() and env.machines.build.is_darwin():
+                host_machine = env.machines[env.machine_map.host]
+                if host_machine.is_darwin() and env.machines[env.machine_map.build].is_darwin():
                     # Run `lipo` and check if the library supports the arch we want
                     archs = mesonlib.darwin_get_object_archs(p)
-                    if not archs or env.machines.host.cpu_family not in archs:
-                        mlog.debug(f'Rejected {p}, supports {archs} but need {env.machines.host.cpu_family}')
+                    if not archs or host_machine.cpu_family not in archs:
+                        mlog.debug(f'Rejected {p}, supports {archs} but need {host_machine.cpu_family}')
                         continue
 
                 return Path(p)

@@ -21,7 +21,7 @@ from .. import envconfig
 from ..wrap import wrap, WrapMode
 from .. import mesonlib
 from ..mesonlib import (EnvironmentVariables, ExecutableSerialisation, MesonBugException, MesonException, HoldableObject,
-                        FileMode, InstallScriptFailure, MachineChoice, PerMachine, PerMachineDefaultable, is_parent_path,
+                        FileMode, InstallScriptFailure, MachineChoice, is_parent_path,
                         listify, has_path_sep, path_has_root, path_is_in_root)
 from ..options import OptionKey
 from ..programs import ExternalProgram, NonExistingExternalProgram, Program
@@ -255,8 +255,8 @@ class Interpreter(InterpreterBase, HoldableObject):
         self.validated_cache: T.Set[str] = set()
         self.project_args_frozen = False
         self.global_args_frozen = False  # implies self.project_args_frozen
-        self.subprojects: PerMachine[T.Dict[str, SubprojectHolder]] = PerMachineDefaultable.default(
-            self.environment.is_cross_build(), {}, {})
+        # There is no BUILD entry unless cross compiling
+        self.subprojects: T.Dict[MachineChoice, T.Dict[str, SubprojectHolder]] = {m: {} for m in self.coredata.compilers}
         self.subproject_stack: T.List[T.Tuple[str, MachineChoice]] = []
         self.configure_file_outputs: T.Dict[str, int] = {}
         # Passed from the outside, only used in subprojects.
@@ -270,7 +270,7 @@ class Interpreter(InterpreterBase, HoldableObject):
         self.build_holder_map()
         self.user_defined_options = user_defined_options
         # Languages added in the current subproject
-        self.compilers: PerMachine[CompilerDict] = PerMachine({}, {})
+        self.compilers: T.Dict[MachineChoice, CompilerDict] = {m: {} for m in self.coredata.compilers}
         self.parse_project()
         self._redetect_machines()
 
@@ -784,8 +784,8 @@ class Interpreter(InterpreterBase, HoldableObject):
 
     def _compiled_exe_error(self, cmd: T.Union[Program, build.Executable]) -> T.NoReturn:
         descr = cmd.name if isinstance(cmd, build.Executable) else cmd.description()
-        for for_machine in MachineChoice:
-            for name, exe in self.build.find_overrides[for_machine].items():
+        for overrides in self.build.find_overrides.values():
+            for name, exe in overrides.items():
                 if cmd == exe:
                     raise InterpreterException(f'Program {name!r} was overridden with the compiled executable {descr!r} and therefore cannot be used during configuration')
         raise InterpreterException(f'Program {descr!r} is a compiled executable and therefore cannot be used during configuration')
@@ -1000,7 +1000,7 @@ class Interpreter(InterpreterBase, HoldableObject):
         # The subprojects dictionary is shared with the subproject's interpreter, so it
         # keeps the nested subprojects even if this one fails.  Remember what was
         # there to forget the rest.
-        configured = {m: set(self.subprojects[m]) for m in MachineChoice}
+        configured = {m: set(subps) for m, subps in self.subprojects.items()}
         try:
             return methods_map[method](subp_name, for_machine, subdir, default_options, kwargs)
         # Invalid code is always an error
@@ -1010,9 +1010,9 @@ class Interpreter(InterpreterBase, HoldableObject):
             if not required:
                 # The Build of the failed subproject is discarded, including the
                 # dependency overrides and the projects of the nested subprojects.
-                for m in MachineChoice:
-                    for name in set(self.subprojects[m]) - configured[m]:
-                        del self.subprojects[m][name]
+                for m, subps in self.subprojects.items():
+                    for name in set(subps) - configured[m]:
+                        del subps[name]
                 with mlog.nested(subp_name):
                     # Suppress the 'ERROR:' prefix because this exception is not
                     # fatal and VS CI treat any logs with "ERROR:" as fatal.
@@ -1533,8 +1533,8 @@ class Interpreter(InterpreterBase, HoldableObject):
                 self.summary_impl('User defined options', values, bool_yn=False, list_sep=None)
         # Print all summaries, main project last.
         mlog.log('')  # newline
-        for for_machine in MachineChoice:
-            for name, project in self.build.projects[for_machine].items():
+        for for_machine, projects in self.build.projects.items():
+            for name, project in projects.items():
                 if name != mesonlib.ROOT_SUBPROJECT:
                     assert self.subprojects[for_machine][name].found()
                     project.dump_summary()
@@ -1600,18 +1600,10 @@ class Interpreter(InterpreterBase, HoldableObject):
         return ExpectErrorObject(args[0], kwargs['how'], self.subproject)
 
     def add_languages(self, args: T.List[Language], required: bool, for_machine: MachineChoice) -> bool:
-        # When cross compiling, build-machine subprojects should never look
-        # at the HOST machine.  However it is not possible to just use the
-        # machine map because update_build_machine() expects the build
-        # machine compilers to exist *even when not cross compiling*
-        # (i.e. when MachineChoice.BUILD is usually redirected to HOST).
-        for_machine = MachineChoice.BUILD \
-            if self.current_build_project().for_machine is MachineChoice.BUILD \
-            else for_machine
-        return self.add_languages_for(args, required, for_machine)
+        return self.add_languages_for(args, required, self.build.machine_map[for_machine])
 
     def should_skip_sanity_check(self, for_machine: MachineChoice) -> bool:
-        should = self.environment.properties.host.get('skip_sanity_check', False)
+        should = self.environment.properties[self.environment.machine_map.host].get('skip_sanity_check', False)
         if not isinstance(should, bool):
             raise InterpreterException('Option skip_sanity_check must be a boolean.')
         if for_machine != MachineChoice.HOST and not should:
@@ -3393,7 +3385,7 @@ class Interpreter(InterpreterBase, HoldableObject):
 
     def print_extra_warnings(self) -> None:
         # TODO cross compilation
-        for c in self.coredata.compilers.host.values():
+        for c in self.coredata.compilers[self.build.machine_map.host].values():
             if c.get_id() == 'clang':
                 self.check_clang_asan_lundef()
                 break

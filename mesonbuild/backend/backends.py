@@ -666,7 +666,7 @@ class Backend:
         #   some as is the case for WSL1.
         machine = self.environment.machines[for_machine]
         if exe_cmd[0].endswith('.exe') and \
-                (self.environment.machines.matches_build_machine(for_machine) or not self.environment.need_exe_wrapper()) and \
+                (self.environment.matches_build_machine(for_machine) or not self.environment.need_exe_wrapper()) and \
                 not (machine.get_exe_suffix() == 'exe' or mesonlib.is_wsl()):
             return ['mono']
         return []
@@ -688,7 +688,7 @@ class Backend:
             exe = exe.program
         if isinstance(exe, programs.Program):
             exe_cmd = exe.get_command()
-            exe_for_machine = exe.for_machine
+            exe_for_machine = self.environment.machine_map[exe.for_machine]
         elif isinstance(exe, build.BuildTarget):
             exe_cmd = [self.get_target_filename_abs(exe)]
             exe_for_machine = exe.for_machine
@@ -699,13 +699,13 @@ class Backend:
             # This implementation is not exhaustive but it works in the
             # common cases.
             exe_cmd = [self.get_target_filename_abs(exe)]
-            exe_for_machine = MachineChoice.BUILD
+            exe_for_machine = self.environment.machine_map.build
         elif isinstance(exe, mesonlib.File):
             exe_cmd = [exe.rel_to_builddir(self.environment.source_dir)]
-            exe_for_machine = MachineChoice.BUILD
+            exe_for_machine = self.environment.machine_map.build
         else:
             exe_cmd = [exe]
-            exe_for_machine = MachineChoice.BUILD
+            exe_for_machine = self.environment.machine_map.build
 
         cmd_args: T.List[str] = []
         for c in raw_cmd_args:
@@ -726,7 +726,7 @@ class Backend:
         else:
             extra_paths = []
 
-        is_cross_built = not self.environment.machines.matches_build_machine(exe_for_machine)
+        is_cross_built = not self.environment.matches_build_machine(exe_for_machine)
         interpreter = self.get_exe_interpreter(exe_cmd, exe_for_machine)
         if interpreter:
             exe_cmd = interpreter + exe_cmd
@@ -1295,7 +1295,7 @@ class Backend:
             # External deps
             external_deps.update(self.extract_dll_paths(target))
 
-            if not self.environment.machines.matches_build_machine(target.for_machine):
+            if not self.environment.matches_build_machine(target.for_machine):
                 external_deps.update(self.get_mingw_extra_paths(target))
 
         return list(internal_deps) + list(external_deps)
@@ -1318,11 +1318,11 @@ class Backend:
                 cmd = exe.get_command()
 
             if isinstance(exe, (build.BuildTarget, programs.ExternalProgram)):
-                test_for_machine = exe.for_machine
+                test_for_machine = self.environment.machine_map[exe.for_machine]
             else:
                 # E.g. an external verifier or simulator program run on a generated executable.
                 # Can always be run without a wrapper.
-                test_for_machine = MachineChoice.BUILD
+                test_for_machine = self.environment.machine_map.build
 
             # we allow passing compiled executables to tests, which may be cross built.
             # We need to consider these as well when considering whether the target is cross or not.
@@ -1336,7 +1336,7 @@ class Backend:
 
             is_cross = self.environment.is_cross_build(test_for_machine)
             exe_wrapper = self.environment.get_exe_wrapper()
-            machine = self.environment.machines[exe.for_machine]
+            machine = self.environment.machines[self.environment.machine_map[exe.for_machine]]
             exe_fname = cmd[0]
             cmd = self.get_exe_interpreter(cmd, test_for_machine) + cmd
             if machine.is_windows() or machine.is_cygwin():
@@ -2206,10 +2206,7 @@ class Backend:
         return commands
 
     def have_language(self, langname: str) -> bool:
-        for for_machine in MachineChoice:
-            if langname in self.environment.coredata.compilers[for_machine]:
-                return True
-        return False
+        return any(langname in comps for comps in self.environment.coredata.compilers.values())
 
     def compiler_to_generator(self, target: build.BuildTarget,
                               compiler: 'Compiler',
