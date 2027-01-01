@@ -814,3 +814,54 @@ class PlatformAgnosticTests(BasePlatformTests):
             for lang, compiler in t.compilers.items():
                 self.assertIs(compiler, env.coredata.compilers[t.for_machine][lang])
                 self.assertIs(compiler.environment, env)
+
+    def test_dependency_components_fallback_override(self) -> None:
+        with tempfile.TemporaryDirectory() as testdir:
+            sub_b = Path(testdir, 'subprojects', 'b')
+            sub_b.mkdir(parents=True)
+            (sub_b / 'meson.build').write_text(
+                "project('b')\n"
+                "b_dep = declare_dependency()\n"
+                "meson.override_dependency('b', b_dep)\n",
+                encoding='utf-8',
+            )
+
+            sub_icu = Path(testdir, 'subprojects', 'icu')
+            sub_icu.mkdir(parents=True)
+            (sub_icu / 'meson.build').write_text(
+                "project('icu', version: '74.1')\n"
+                "icuuc_dep = declare_dependency(version: '74.1')\n"
+                "meson.override_dependency('icu-uc', icuuc_dep)\n",
+                encoding='utf-8',
+            )
+            Path(testdir, 'subprojects', 'icu.wrap').write_text(
+                "[wrap-file]\n"
+                "directory = icu\n\n"
+                "[provide]\n"
+                "dependency_names = icu-uc\n",
+                encoding='utf-8',
+            )
+
+            sub_st = Path(testdir, 'subprojects', 'st')
+            sub_st.mkdir(parents=True)
+            (sub_st / 'meson.build').write_text(
+                "project('st')\n"
+                "meson.override_dependency('st', declare_dependency(), static: true)\n",
+                encoding='utf-8',
+            )
+
+            Path(testdir, 'meson.build').write_text(
+                "project('a', default_options: ['wrap_mode=forcefallback'])\n"
+                "dep_b = dependency('b', components: 'foo')\n"
+                "assert(dep_b.found())\n"
+                "dep_icu = dependency('icu-uc', 'ICU', version: '>=70',\n"
+                "                     components: 'uc', allow_fallback: true)\n"
+                "assert(dep_icu.found())\n"
+                "assert(dep_icu.version() == '74.1')\n"
+                "dep_st_ok = dependency('st', static: true, components: 'bar')\n"
+                "assert(dep_st_ok.found())\n"
+                "dep_st_bad = dependency('st', static: false, components: 'bar', required: false)\n"
+                "assert(not dep_st_bad.found())\n",
+                encoding='utf-8',
+            )
+            self.init(testdir)
