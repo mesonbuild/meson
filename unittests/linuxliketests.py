@@ -1986,6 +1986,50 @@ class LinuxlikeTests(BasePlatformTests):
         self.assertIn('build t12-e1: c_LINKER t12-e1.p/main.c.o | libt12-s1.a libt12-s2.a libt12-s3.a\n', content)
         self.assertIn('build t13-e1: c_LINKER t13-e1.p/main.c.o | libt12-s1.a libt13-s3.a\n', content)
 
+    def test_link_args_override_options(self):
+        if self.backend is not Backend.ninja:
+            raise SkipTest('This test reads build.ninja')
+
+        testdir = os.path.join(self.unit_test_dir, '148 link args override options')
+        canary_dir = 'meson-canary-libdir'
+        canary_arg = f'-L{canary_dir}'
+
+        # A nonexistent -L directory links cleanly even when it is not filtered
+        # out, so assert on the generated link commands rather than link errors.
+        for label, extra_args, env in (
+            ('env', [], {'LDFLAGS': canary_arg}),
+            ('option', [f'-Dc_link_args={canary_arg}', f'-Dcpp_link_args={canary_arg}'], {}),
+        ):
+            with self.subTest(source=label):
+                self.new_builddir()
+                self.init(testdir, extra_args=extra_args, override_envvars=env)
+                self.build()
+
+                targets = self.introspect(['--targets'])
+                with open(os.path.join(self.builddir, 'build.ninja'), encoding='utf-8') as f:
+                    content = f.read()
+
+                def link_args(target_name):
+                    filenames = next(t['filename'] for t in targets if t['name'] == target_name)
+                    if isinstance(filenames, str):
+                        filenames = [filenames]
+                    wanted = {os.path.relpath(fn, self.builddir).replace('\\', '/') for fn in filenames}
+                    for block in content.split('\n\n'):
+                        lines = block.splitlines()
+                        if not lines or not lines[0].startswith('build '):
+                            continue
+                        header = lines[0][len('build '):].split(':', 1)[0].split(' | ', 1)[0]
+                        if wanted & set(header.split()):
+                            args = [l[len(' LINK_ARGS = '):] for l in lines if l.startswith(' LINK_ARGS = ')]
+                            self.assertEqual(len(args), 1, f'Expected one LINK_ARGS entry for {target_name}: {block}')
+                            return args[0]
+                    self.fail(f'Link build statement not found for {target_name}')
+
+                for target_name in ('c_over', 'cpp_over'):
+                    self.assertNotIn(canary_dir, link_args(target_name))
+                for target_name in ('c_keep', 'cpp_keep'):
+                    self.assertIn(canary_dir, link_args(target_name))
+
     def test_top_options_in_sp(self):
         testdir = os.path.join(self.unit_test_dir, '127 pkgsubproj')
         self.init(testdir)

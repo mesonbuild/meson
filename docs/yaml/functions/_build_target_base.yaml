@@ -268,6 +268,14 @@ kwargs:
       for this target only.
       *(since 1.2.0)*: A dictionary may now be passed.
 
+      For `<lang>_args` and `<lang>_link_args` options (such as `cpp_link_args`),
+      the per-target value replaces the option value, including any initial flags
+      imported from `LDFLAGS` (see the [compiler options](Builtin-options.md#compiler-options)
+      section). It does not filter out flags from other sources such as `link_args`,
+      [[add_project_link_arguments]], dependencies' `link_args`, or other built-in
+      options like `b_asneeded`. Per-target overrides of `<lang>_args` and
+      `<lang>_link_args` take effect since 1.13.0.
+
   gnu_symbol_visibility:
     type: str
     since: 0.48.0
