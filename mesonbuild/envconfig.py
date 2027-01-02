@@ -136,6 +136,7 @@ ENV_VAR_COMPILER_MAP: T.Mapping[str, ImmutableListProtocol[str]] = {
     'rust': ['RUSTC'],
     'vala': ['VALAC'],
     'nasm': ['NASM'],
+    'zig': ['ZIGC'],
 
     # Linkers
     'c_ld': ['CC_LD'],
