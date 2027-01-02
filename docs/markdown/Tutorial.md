@@ -18,6 +18,12 @@ following command:
 sudo apt install libgtk-3-dev
 ```
 
+On openSUSE they can be installed with the following command:
+
+```
+sudo zypper install gtk3-devel
+```
+
 In addition, it is recommended to have the glib library with version 2.74 or higher.
 
 It is possible to build the GUI application on other platforms, such

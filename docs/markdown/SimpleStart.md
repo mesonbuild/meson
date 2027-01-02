@@ -30,6 +30,7 @@ depends on your distro.
 
  - Debian, Ubuntu and derivatives: `sudo apt install build-essential`
  - Fedora, Centos, RHEL and derivatives: `sudo dnf install gcc-c++`
+ - SLES and openSUSE: `sudo zypper install gcc-c++`
  - Arch: `sudo pacman -S gcc`
 
 ### Windows
@@ -68,6 +69,7 @@ Installing Meson is just as simple as installing the compiler toolchain.
 
  - Debian, Ubuntu and derivatives: `sudo apt install meson ninja-build`
  - Fedora, Centos, RHEL and derivatives: `sudo dnf install meson ninja-build`
+ - SLES and openSUSE: `sudo zypper install meson ninja`
  - Arch: `sudo pacman -S meson`
 
 ### Windows
