@@ -44,8 +44,17 @@ _wraps() {
 
   document=$(cat "$db")
   wraps=($(python3 -c 'import sys, json
-for wrap in json.load(sys.stdin).keys():
-  print(wrap)
+obj = json.load(sys.stdin)
+version = obj.get("version", "1")
+if version == "2":
+  for entry in obj["hosts"].values():
+    for wrap in entry["entry"].keys():
+      print(wrap)
+elif version == "1":
+  for wrap in obj.keys():
+    print(wrap)
+else:
+  pass
 ' <<< "$document"))
   echo "${wraps[@]}"
 }
@@ -726,6 +735,7 @@ _meson-wrap() {
     status
     update
     update-db
+    add-host
   )
 
   for i in "$@"; do
@@ -782,6 +792,8 @@ _meson-wrap-install() {
 
   longopts=(
     allow-insecure
+    additional-wrapdb-host
+    no-wrapdb-hosts-file
     help
   )
 
@@ -808,6 +820,7 @@ _meson-wrap-list() {
 
   longopts=(
     allow-insecure
+    separate-by-host
     help
   )
 
@@ -854,6 +867,7 @@ _meson-wrap-search() {
 
   longopts=(
     allow-insecure
+    print-host
     help
   )
 
@@ -951,6 +965,30 @@ _meson-wrap-update() {
 }
 
 _meson-wrap-update-db() {
+  shortopts=(
+    h
+  )
+
+  longopts=(
+    allow-insecure
+    additional-wrapdb-host
+    help
+  )
+
+  local cur prev
+  if ! _get_comp_words_by_ref cur prev &>/dev/null; then
+    cur="${COMP_WORDS[COMP_CWORD]}"
+  fi
+
+  if ! _meson_compgen_options "$cur"; then
+    if [[ -z $cur ]]; then
+      COMPREPLY+=($(compgen -P '--' -W '${longopts[*]}'))
+      COMPREPLY+=($(compgen -P '-' -W '${shortopts[*]}'))
+    fi
+  fi
+}
+
+_meson-wrap-add-host() {
   shortopts=(
     h
   )
